@@ -1,0 +1,36 @@
+name: Sync HLA P-Groups & HATS Data
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"   # Ogni 1° del mese alle 06:00 UTC
+  workflow_dispatch:          # Permette avvio manuale da GitHub Actions
+
+permissions:
+  contents: write
+
+jobs:
+  sync-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build normalized 2-field HATS dataset
+        run: python scripts/build_hats_2field.py
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/hats_2field.json
+          if git diff --staged --quiet; then
+            echo "Nessuna modifica nei dati HATS/IMGT."
+          else
+            git commit -m "chore(data): sync HLA P-groups and HATS 2-field mapping"
+            git push
+          fi
