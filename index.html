@@ -274,7 +274,7 @@
     <div class="wrap">
       <div>
         <h1>HLA Two-Field P-Groups &amp; Serology</h1>
-        <p>Catalogo dei gruppi P a 2 campi (11 loci principali) con corrispettivo sierologico e controllo discordanze</p>
+        <p>Catalogo ordinato dei gruppi P a 2 campi (11 loci) con Broad, Split, Associated, HATS Qualifier e controllo discordanze reali</p>
       </div>
       <div class="status-badge">
         <span class="dot" id="statusDot"></span>
@@ -288,7 +288,7 @@
       <div class="controls-row">
         <div class="field">
           <label class="field-label" for="searchInput">Ricerca (P-Group, Allele 2 campi o Sierotipo)</label>
-          <input type="text" id="searchInput" placeholder="es. DQB1*03:01P, *03:19, DQ7, A2..." />
+          <input type="text" id="searchInput" placeholder="es. DQB1*03:01P, *03:09, DQ7, A2..." />
         </div>
         <div class="field">
           <label class="field-label" for="locusSelect">Locus HLA</label>
@@ -321,7 +321,7 @@
       <div class="toolbar">
         <label class="check-disc">
           <input type="checkbox" id="onlyDiscordant" />
-          <span>⚠ Solo gruppi P con discordanza sierologica</span>
+          <span>⚠ Solo gruppi P con discordanza sierologica reale</span>
         </label>
 
         <div class="btn-group">
@@ -335,7 +335,7 @@
 
     <div class="stats">
       <div>Gruppi P visualizzati: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
-      <div class="warn-text">Discordanze sierologiche: <strong id="statDisc">0</strong></div>
+      <div class="warn-text">Discordanze reali: <strong id="statDisc">0</strong></div>
       <div>Fonte: <strong id="statSource">IPD-IMGT/HLA (ANHIG/IMGTHLA Latest)</strong></div>
     </div>
 
@@ -371,7 +371,8 @@
   </main>
 
   <script>
-    const TARGET_LOCI = new Set(["A","B","C","DRB1","DRB3","DRB4","DRB5","DQA1","DQB1","DPA1","DPB1"]);
+    const LOCUS_ORDER = ["A","B","C","DRB1","DRB3","DRB4","DRB5","DQA1","DQB1","DPA1","DPB1"];
+    const TARGET_LOCI = new Set(LOCUS_ORDER);
     const BASE_URL = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/";
 
     let allRows = [];
@@ -385,14 +386,14 @@
         discordant: false, discordanceDetails: []
       },
       {
-        locus: "DQB1", pgroup: "DQB1*03:01P", alleles: ["*03:01", "*03:09", "*03:19"],
-        broad: ["DQ3"], split: ["DQ7"], associated: ["—"], hats: ["Unambiguous"],
-        discordant: false, discordanceDetails: []
-      },
-      {
         locus: "B", pgroup: "B*44:02P", alleles: ["*44:02", "*44:19N", "*44:27"],
         broad: ["B12"], split: ["B44"], associated: ["—"], hats: ["Unambiguous / Possible"],
         discordant: true, discordanceDetails: ["*44:19N → Blank | altri → B44"]
+      },
+      {
+        locus: "DQB1", pgroup: "DQB1*03:01P", alleles: ["*03:01", "*03:09", "*03:19"],
+        broad: ["DQ3"], split: ["DQ7"], associated: ["—"], hats: ["Unambiguous"],
+        discordant: false, discordanceDetails: []
       }
     ];
 
@@ -410,6 +411,26 @@
       const parts = allele.trim().split(":");
       if (parts.length >= 2) return parts[0] + ":" + parts[1];
       return parts[0];
+    }
+
+    function parsePGroupNumbers(pgroup) {
+      const afterStar = pgroup.split("*")[1] || "";
+      const clean = afterStar.replace(/[A-Za-z]+$/, "");
+      const parts = clean.split(":");
+      const f1 = parseInt(parts[0], 10);
+      const f2 = parseInt(parts[1], 10);
+      return [isNaN(f1) ? 999999 : f1, isNaN(f2) ? 999999 : f2];
+    }
+
+    function compareRowsNumeric(a, b) {
+      const la = LOCUS_ORDER.indexOf(a.locus);
+      const lb = LOCUS_ORDER.indexOf(b.locus);
+      if (la !== lb) return la - lb;
+      const na = parsePGroupNumbers(a.pgroup);
+      const nb = parsePGroupNumbers(b.pgroup);
+      if (na[0] !== nb[0]) return na[0] - nb[0];
+      if (na[1] !== nb[1]) return na[1] - nb[1];
+      return a.pgroup.localeCompare(b.pgroup, undefined, { numeric: true });
     }
 
     function parseRelSerSer(text) {
@@ -470,23 +491,29 @@
       return { map: map, version: version };
     }
 
-    function classifySerology(locus, rawSerSet, serHier) {
-      const broads = new Set();
-      const splits = new Set();
-      const assocs = new Set();
+    function formatSerLabel(locus, s) {
       const prefix = locus.startsWith("DRB") ? "DR" :
                      locus.startsWith("DQB") ? "DQ" :
                      locus.startsWith("DPB") ? "DP" :
                      locus.startsWith("C") ? "Cw" : locus;
+      if (s === "Blank") return "Blank";
+      if (s.startsWith(prefix) || s.startsWith(locus)) return s;
+      return prefix + s;
+    }
+
+    function classifySerology(locus, rawSerSet, serHier) {
+      const broads = new Set();
+      const splits = new Set();
+      const assocs = new Set();
 
       rawSerSet.forEach(function(s) {
-        const serLabel = s === "Blank" ? "Blank" : (s.startsWith(prefix) || s.startsWith(locus) ? s : prefix + s);
+        const serLabel = formatSerLabel(locus, s);
         const key1 = locus + ":" + s;
         const key2 = locus + ":" + serLabel;
         if (serHier.splitToBroad.has(key1) || serHier.splitToBroad.has(key2)) {
           splits.add(serLabel);
           const b = serHier.splitToBroad.get(key1) || serHier.splitToBroad.get(key2);
-          if (b) broads.add(b.startsWith(prefix) ? b : prefix + b);
+          if (b) broads.add(formatSerLabel(locus, b));
         } else if (serHier.assocToParent.has(key1) || serHier.assocToParent.has(key2)) {
           assocs.add(serLabel);
         } else {
@@ -498,6 +525,34 @@
         split: Array.from(splits),
         associated: Array.from(assocs)
       };
+    }
+
+    function isRealDiscordance(locus, perAlleleSer, serHier) {
+      // Riduce ogni specificità al suo Broad padre quando disponibile,
+      // così un allele indicato come Broad (es. DQ3) e uno come suo Split (es. DQ7)
+      // NON vengono segnalati come falsi positivi di discordanza.
+      const broadGroups = new Set();
+      const distinctSplits = new Set();
+
+      perAlleleSer.forEach(function(item) {
+        const rawList = item.ser.split("/");
+        rawList.forEach(function(s) {
+          const label = formatSerLabel(locus, s);
+          const k1 = locus + ":" + s;
+          const k2 = locus + ":" + label;
+          if (serHier.splitToBroad.has(k1) || serHier.splitToBroad.has(k2)) {
+            const b = serHier.splitToBroad.get(k1) || serHier.splitToBroad.get(k2);
+            broadGroups.add(formatSerLabel(locus, b));
+            distinctSplits.add(label);
+          } else {
+            broadGroups.add(label);
+          }
+        });
+      });
+
+      if (broadGroups.size > 1) return true;
+      if (distinctSplits.size > 1) return true;
+      return false;
     }
 
     async function loadDataFromIMGT() {
@@ -543,7 +598,9 @@
           parts[1].split("/").forEach(function(a) {
             if (a.trim()) allele2fSet.add(toTwoField(a));
           });
-          const alleles = Array.from(allele2fSet).sort();
+          const alleles = Array.from(allele2fSet).sort(function(a, b) {
+            return a.localeCompare(b, undefined, { numeric: true });
+          });
 
           const groupSers = new Set();
           const groupQuals = new Set();
@@ -560,8 +617,7 @@
             }
           }
 
-          const uniqueSerSignatures = new Set(perAlleleSer.map(function(x) { return x.ser; }));
-          const discordant = uniqueSerSignatures.size > 1;
+          const discordant = isRealDiscordance(locus, perAlleleSer, serHier);
           let discordanceDetails = [];
           if (discordant) {
             const grouped = {};
@@ -591,13 +647,16 @@
           });
         }
 
+        // Ordinamento numerico per Locus e P-Group
+        rows.sort(compareRowsNumeric);
+
         allRows = rows;
         document.getElementById("statSource").textContent = "IPD-IMGT/HLA v" + (pVersion || "Latest");
         setStatus("live", "Live • v" + (pVersion || "Latest") + " (" + rows.length + " gruppi P)");
         applyFilters();
       } catch (err) {
         console.warn("Fallback attivato:", err);
-        allRows = FALLBACK_ROWS;
+        allRows = FALLBACK_ROWS.slice().sort(compareRowsNumeric);
         document.getElementById("statSource").textContent = "Dati di esempio offline (rete/CORS non disponibile)";
         setStatus("error", "Offline (dataset di esempio)");
         applyFilters();
