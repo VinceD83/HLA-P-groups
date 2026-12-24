@@ -23,6 +23,7 @@ jobs:
       - name: Build normalized 2-field HATS dataset
         env:
           SEROTYPE_API_KEY: ${{ secrets.SEROTYPE_API_KEY }}
+          SEROTYPE_BULK_URL: ${{ secrets.SEROTYPE_BULK_URL }}
         run: python scripts/build_hats_2field.py
 
       - name: Commit and push updated data
