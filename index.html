@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HLA Two-Field P-Groups & HATS Serology</title>
+  <title>HLA Two-Field P-Groups — HATS & WHO Comparison</title>
   <style>
     :root {
       --primary: #1a4b84;
@@ -18,162 +18,75 @@
       --warn-border: #ffeeba;
       --ok-bg: #d4edda;
       --ok-text: #155724;
-      --hats-bg: #e7f1ff;
-      --hats-text: #084298;
-      --hats-border: #b6d4fe;
     }
-
     * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      font-size: 14px;
-      line-height: 1.5;
-    }
-
-    header {
-      background: var(--primary);
-      color: #fff;
-      padding: 16px 24px;
-      border-bottom: 3px solid #0d2b4e;
-    }
-    header .wrap {
-      max-width: 1440px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-    }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+    header { background: var(--primary); color: #fff; padding: 16px 24px; border-bottom: 3px solid #0d2b4e; }
+    header .wrap { max-width: 1480px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
     header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
     header p { margin: 2px 0 0; font-size: 0.85rem; opacity: 0.9; }
-    .status-badge {
-      background: rgba(255,255,255,0.14);
-      border: 1px solid rgba(255,255,255,0.3);
-      border-radius: 4px;
-      padding: 5px 12px;
-      font-size: 0.8rem;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ffc107; }
-    .dot.live { background: #28a745; }
-    .dot.hats { background: #0dcaf0; }
-    .dot.error { background: #dc3545; }
-
-    main { max-width: 1440px; margin: 18px auto; padding: 0 16px 32px; }
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 14px 16px;
-      margin-bottom: 14px;
-    }
+    .status-badge { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; padding: 5px 12px; font-size: 0.8rem; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #28a745; }
+    main { max-width: 1480px; margin: 18px auto; padding: 0 16px 32px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
     .controls-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
     .field { flex: 1 1 220px; }
     .field.small { flex: 0 1 140px; }
     label.field-label { display: block; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-    input[type="text"], select {
-      width: 100%; padding: 7px 10px; border: 1px solid #ced4da;
-      border-radius: 4px; font-size: 0.9rem; background: #fff; color: var(--text);
-    }
-    .toolbar {
-      margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
-    }
-    .left-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-    .check-disc {
-      display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600;
-      color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-border);
-      padding: 5px 10px; border-radius: 4px; cursor: pointer;
-    }
-    .hats-upload {
-      display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; font-weight: 600;
-      color: var(--hats-text); background: var(--hats-bg); border: 1px solid var(--hats-border);
-      padding: 5px 12px; border-radius: 4px; cursor: pointer;
-    }
-    .hats-upload input { display: none; }
+    input[type="text"], select { width: 100%; padding: 7px 10px; border: 1px solid #ced4da; border-radius: 4px; font-size: 0.9rem; background: #fff; }
+    .toolbar { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .check-diff { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-border); padding: 5px 10px; border-radius: 4px; cursor: pointer; }
     .btn-group { display: flex; flex-wrap: wrap; gap: 6px; }
-    button {
-      padding: 6px 12px; font-size: 0.84rem; font-weight: 500; border-radius: 4px;
-      cursor: pointer; border: 1px solid #ced4da; background: #fff; color: var(--text);
-    }
+    button { padding: 6px 12px; font-size: 0.84rem; border-radius: 4px; cursor: pointer; border: 1px solid #ced4da; background: #fff; color: var(--text); }
     button:hover { background: #e9ecef; }
     button.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
     button.btn-primary:hover { background: var(--primary-hover); }
-
     .stats { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; font-size: 0.85rem; color: var(--muted); }
     .stats strong { color: var(--text); }
-    .stats .warn-text { color: var(--warn-text); }
-    .hats-pill {
-      display: inline-block; background: var(--hats-bg); color: var(--hats-text);
-      border: 1px solid var(--hats-border); padding: 1px 6px; border-radius: 3px;
-      font-size: 0.72rem; font-weight: 700;
-    }
-
     .table-wrap { background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-    .table-scroll { overflow-x: auto; max-height: 68vh; }
+    .table-scroll { overflow-x: auto; max-height: 70vh; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    thead th {
-      position: sticky; top: 0; z-index: 2; background: #e9ecef; color: #343a40;
-      font-weight: 600; text-align: left; padding: 9px 10px; border-bottom: 2px solid #ced4da; white-space: nowrap;
-    }
+    thead th { position: sticky; top: 0; z-index: 2; background: #e9ecef; color: #343a40; font-weight: 600; text-align: left; padding: 9px 10px; border-bottom: 2px solid #ced4da; white-space: nowrap; }
     tbody td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
     tbody tr:nth-child(even) { background: #fcfcfd; }
-    tbody tr:hover { background: #f1f5f9; }
-    tbody tr.row-discordant { background: #fff9e6; }
-    .num-col { text-align: center; font-weight: 600; white-space: nowrap; }
+    tbody tr.has-diff { background: #fff9e6; }
     .pcode { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 700; color: var(--primary); white-space: nowrap; }
-    .alleles-list { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8rem; color: #343a40; max-width: 340px; word-break: break-word; }
+    .alleles-list { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8rem; max-width: 340px; word-break: break-word; }
     .badge { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
     .badge-ok { background: var(--ok-bg); color: var(--ok-text); }
     .badge-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
-    .badge-full { background: #d1e7dd; color: #0f5132; border: 1px solid #badbcc; }
-    .badge-na { color: #adb5bd; }
-    .disc-detail { margin-top: 4px; font-size: 0.75rem; color: #78350f; }
+    .diff-item { font-size: 0.78rem; color: #78350f; margin-bottom: 2px; }
     .pagination { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f8f9fa; border-top: 1px solid var(--border); font-size: 0.83rem; }
-
-    @media print {
-      header, .panel, .pagination { display: none !important; }
-      body { background: #fff; }
-      .table-wrap { border: none; }
-      .table-scroll { max-height: none; overflow: visible; }
-      table { font-size: 8.5pt; }
-    }
+    @media print { header, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
       <div>
-        <h1>HLA Two-Field P-Groups &amp; HATS Serology</h1>
-        <p>Auto-sync mensile via GitHub Actions (IPD-IMGT/HLA + kosoegawa/HATS) con fallback live e override locale</p>
+        <h1>HLA Two-Field P-Groups — HATS &amp; WHO</h1>
+        <p>Fonte automatica IPD-IMGT/HLA (EBI / ANHIG IMGTHLA Latest + pre2026)</p>
       </div>
       <div class="status-badge">
         <span class="dot" id="statusDot"></span>
-        <span id="statusText">Caricamento dati...</span>
+        <span id="statusText">Caricamento...</span>
       </div>
     </div>
   </header>
-
   <main>
     <div class="panel">
       <div class="controls-row">
         <div class="field">
-          <label class="field-label" for="searchInput">Ricerca (P-Group, Allele 2 campi o Sierotipo)</label>
+          <label class="field-label" for="searchInput">Ricerca (P group, allele, HATS, WHO)</label>
           <input type="text" id="searchInput" placeholder="es. DQB1*03:01P, *03:09, DQ7, FULL..." />
         </div>
         <div class="field">
-          <label class="field-label" for="locusSelect">Locus HLA</label>
+          <label class="field-label" for="locusSelect">Locus</label>
           <select id="locusSelect">
-            <option value="ALL">Tutti gli 11 Loci (A, B, C, DRB1, DRB3-5, DQA1, DQB1, DPA1, DPB1)</option>
-            <option value="A">HLA-A</option><option value="B">HLA-B</option><option value="C">HLA-C</option>
-            <option value="DRB1">HLA-DRB1</option><option value="DRB3">HLA-DRB3</option><option value="DRB4">HLA-DRB4</option><option value="DRB5">HLA-DRB5</option>
-            <option value="DQA1">HLA-DQA1</option><option value="DQB1">HLA-DQB1</option><option value="DPA1">HLA-DPA1</option><option value="DPB1">HLA-DPB1</option>
+            <option value="ALL">Tutti gli 11 loci</option>
+            <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+            <option value="DRB1">DRB1</option><option value="DRB3">DRB3</option><option value="DRB4">DRB4</option><option value="DRB5">DRB5</option>
+            <option value="DQA1">DQA1</option><option value="DQB1">DQB1</option><option value="DPA1">DPA1</option><option value="DPB1">DPB1</option>
           </select>
         </div>
         <div class="field small">
@@ -184,37 +97,36 @@
         </div>
       </div>
       <div class="toolbar">
-        <div class="left-tools">
-          <label class="check-disc"><input type="checkbox" id="onlyDiscordant" /><span>⚠ Solo discordanze reali</span></label>
-          <label class="hats-upload"><span>📂 Override TSV/CSV HATS</span><input type="file" id="hatsFileInput" accept=".tsv,.csv,.txt" /></label>
-        </div>
+        <label class="check-diff"><input type="checkbox" id="onlyDiff" /><span>Solo P group con differenze vs WHO</span></label>
         <div class="btn-group">
-          <button id="btnSync">↻ Ricarica dati</button>
-          <button id="btnExportCSV">Esporta CSV</button>
-          <button id="btnExportTXT">Esporta TXT</button>
-          <button class="btn-primary" id="btnExportPDF">Stampa / PDF</button>
+          <button id="btnReload">↻ Aggiorna</button>
+          <button id="btnCSV">CSV</button>
+          <button id="btnTXT">TXT</button>
+          <button class="btn-primary" id="btnPDF">Stampa / PDF</button>
         </div>
       </div>
     </div>
-
     <div class="stats">
-      <div>Gruppi P visualizzati: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
-      <div class="warn-text">Discordanze reali: <strong id="statDisc">0</strong></div>
-      <div>Sierologia attiva: <strong id="statSerMode">-</strong></div>
-      <div>Sync: <strong id="statSource">-</strong></div>
+      <div>Righe: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
+      <div>Con differenze WHO: <strong id="statDiff">0</strong></div>
+      <div>Release: <strong id="statVer">-</strong></div>
     </div>
-
     <div class="table-wrap">
       <div class="table-scroll">
         <table>
           <thead>
             <tr>
-              <th>Locus</th><th>P-Group</th><th class="num-col">N. Alleli</th><th>Alleli (2 campi)</th>
-              <th>HATS Broad</th><th>HATS Split</th><th>HATS Associated</th><th>Qualifier</th><th>Stato Sierologia</th>
+              <th>P group</th>
+              <th>allele list</th>
+              <th>Qualifier</th>
+              <th>HATS Associated</th>
+              <th>HATS Broad</th>
+              <th>HATS Split</th>
+              <th>difference with WHO</th>
             </tr>
           </thead>
           <tbody id="tableBody">
-            <tr><td colspan="9" style="text-align:center;padding:28px;color:#6c757d;">Caricamento dati in corso...</td></tr>
+            <tr><td colspan="7" style="text-align:center;padding:28px;color:#6c757d;">Caricamento dati...</td></tr>
           </tbody>
         </table>
       </div>
@@ -227,291 +139,197 @@
       </div>
     </div>
   </main>
-
   <script>
     const LOCUS_ORDER = ["A","B","C","DRB1","DRB3","DRB4","DRB5","DQA1","DQB1","DPA1","DPB1"];
     const TARGET_LOCI = new Set(LOCUS_ORDER);
     const BASE_URL = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/";
 
-    let dataset = null;
-    let overrideHatsMap = new Map();
     let allRows = [];
     let filteredRows = [];
     let currentPage = 1;
 
-    function setStatus(mode, text) {
-      document.getElementById("statusDot").className = "dot " + (mode || "");
-      document.getElementById("statusText").textContent = text;
-    }
-
-    function parsePGroupNumbers(pgroup) {
+    function parsePGroupNums(pgroup) {
       const clean = (pgroup.split("*")[1] || "").replace(/[A-Za-z]+$/, "");
-      const parts = clean.split(":");
-      return [parseInt(parts[0], 10) || 999999, parseInt(parts[1], 10) || 999999];
+      const p = clean.split(":");
+      return [parseInt(p[0], 10) || 999999, parseInt(p[1], 10) || 999999];
     }
 
-    function compareRowsNumeric(a, b) {
+    function compareRows(a, b) {
       const la = LOCUS_ORDER.indexOf(a.locus), lb = LOCUS_ORDER.indexOf(b.locus);
       if (la !== lb) return la - lb;
-      const na = parsePGroupNumbers(a.pgroup), nb = parsePGroupNumbers(b.pgroup);
+      const na = parsePGroupNums(a.pgroup), nb = parsePGroupNums(b.pgroup);
       if (na[0] !== nb[0]) return na[0] - nb[0];
       if (na[1] !== nb[1]) return na[1] - nb[1];
       return a.pgroup.localeCompare(b.pgroup, undefined, { numeric: true });
     }
 
-    function toTwoField(allele) {
-      const parts = allele.trim().split(":");
-      return parts.length >= 2 ? parts[0] + ":" + parts[1] : parts[0];
+    function toTwoField(a) {
+      const p = a.trim().split(":");
+      return p.length >= 2 ? p[0] + ":" + p[1] : p[0];
     }
 
-    function buildRowsFromDataset(data) {
+    function buildRowsFromData(data) {
       const allelesMap = data.alleles || {};
       const rows = [];
-
       for (const g of (data.p_groups || [])) {
         if (!TARGET_LOCI.has(g.locus)) continue;
-        const alleles = (g.alleles || []).slice().sort(function(a, b) {
-          return a.localeCompare(b, undefined, { numeric: true });
-        });
-
-        const broads = new Set(), splits = new Set(), assocs = new Set(), quals = new Set();
-        const sigs = [];
-        let hasHats = false;
+        const alleles = (g.alleles || []).slice().sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
+        const quals = new Set(), assoc = new Set(), broad = new Set(), split = new Set(), diffs = [];
 
         for (const a of alleles) {
-          const key = g.locus + a; // es. DQB1*03:09
-          const ov = overrideHatsMap.get(key);
-          const entry = ov || allelesMap[key];
+          const entry = allelesMap[g.locus + a];
           if (!entry) continue;
-          if (ov || entry.source === "HATS") hasHats = true;
-
-          const b = (entry.broad || "").trim();
-          const s = (entry.split || "").trim();
-          const as = (entry.associated || entry.assoc || "").trim();
-          const q = (entry.qualifier || entry.qual || "").trim();
-
-          if (b) broads.add(b);
-          if (s) splits.add(s);
-          if (as) assocs.add(as);
-          if (q) quals.add(q);
-
-          const sig = [b, s, as].filter(Boolean).join(" / ");
-          if (sig) sigs.push({ allele: a, ser: sig });
-        }
-
-        const uniqueSigs = new Set(sigs.map(function(x) { return x.ser; }));
-        const discordant = uniqueSigs.size > 1;
-        let details = [];
-        if (discordant) {
-          const grp = {};
-          sigs.forEach(function(item) {
-            if (!grp[item.ser]) grp[item.ser] = [];
-            grp[item.ser].push(item.allele);
-          });
-          details = Object.entries(grp).map(function(pair) {
-            return pair[1].slice(0, 4).join(", ") + (pair[1].length > 4 ? "…" : "") + " → " + pair[0];
-          });
+          if (entry.qualifier) quals.add(entry.qualifier);
+          if (entry.associated) assoc.add(entry.associated);
+          if (entry.broad) broad.add(entry.broad);
+          if (entry.split) split.add(entry.split);
+          if (entry.diff_with_who) diffs.push(a + ": " + entry.diff_with_who);
         }
 
         rows.push({
           locus: g.locus,
           pgroup: g.pgroup,
           alleles: alleles,
-          broad: broads.size ? Array.from(broads) : ["—"],
-          split: splits.size ? Array.from(splits) : ["—"],
-          associated: assocs.size ? Array.from(assocs) : ["—"],
-          hats: quals.size ? Array.from(quals) : ["—"],
-          isHats: hasHats,
-          discordant: discordant,
-          discordanceDetails: details
+          qualifier: quals.size ? Array.from(quals).join(", ") : "—",
+          associated: assoc.size ? Array.from(assoc).join(", ") : "—",
+          broad: broad.size ? Array.from(broad).join(", ") : "—",
+          split: split.size ? Array.from(split).join(", ") : "—",
+          diffs: diffs,
+          hasDiff: diffs.length > 0
         });
       }
-
-      rows.sort(compareRowsNumeric);
+      rows.sort(compareRows);
       allRows = rows;
       applyFilters();
     }
 
-    async function loadFallbackFromIMGT() {
+    async function loadFallbackIMGT() {
       const [pRes, dnaRes] = await Promise.all([
         fetch(BASE_URL + "hla_nom_p.txt"),
         fetch(BASE_URL + "rel_dna_ser.txt")
       ]);
       const [pText, dnaText] = await Promise.all([pRes.text(), dnaRes.text()]);
-
       const allelesMap = {};
       for (const line of dnaText.split(/\r?\n/)) {
         if (!line || line.startsWith("#")) continue;
-        const p = line.split(";");
+        const p = line.split(";").map(function(x) { return x.trim(); });
         if (p.length < 6) continue;
-        const locus = p[0].replace(/\*$/, "").trim().toUpperCase();
+        const locus = p[0].replace(/\*$/, "").toUpperCase();
         if (!TARGET_LOCI.has(locus)) continue;
         const key = locus + "*" + toTwoField(p[1]);
-        const val = (p[2] || p[5] || p[4] || p[3] || "").trim();
-        if (val && val !== "0" && val !== "?") {
-          allelesMap[key] = { source: "WHO", broad: val, split: "", associated: "", qualifier: p[2] ? "FULL" : "WHO" };
-        }
+        const who = p[2] || p[5] || p[4] || p[3] || "";
+        const hats = (p[6] && p[6] !== "-") ? p[6] : who;
+        const qual = (p[7] && p[7] !== "-") ? p[7] : (p[2] ? "FULL" : "WHO");
+        allelesMap[key] = {
+          qualifier: qual || "—",
+          associated: "",
+          broad: hats || "",
+          split: "",
+          diff_with_who: (who && hats && who !== hats) ? "WHO: " + who : ""
+        };
       }
-
       const p_groups = [];
       for (const line of pText.split(/\r?\n/)) {
         if (!line || line.startsWith("#")) continue;
-        const p = line.split(";");
+        const p = line.split(";").map(function(x) { return x.trim(); });
         if (p.length < 3) continue;
-        const locus = p[0].replace(/\*$/, "").trim().toUpperCase();
-        const pcode = p[2].trim();
-        if (!TARGET_LOCI.has(locus) || !pcode) continue;
+        const locus = p[0].replace(/\*$/, "").toUpperCase();
+        if (!TARGET_LOCI.has(locus) || !p[2]) continue;
         const a2f = Array.from(new Set(p[1].split("/").filter(Boolean).map(toTwoField))).sort();
-        p_groups.push({ locus, pgroup: locus + "*" + pcode, alleles: a2f.map(function(x) { return "*" + x; }) });
+        p_groups.push({ locus, pgroup: locus + "*" + p[2], alleles: a2f.map(function(x) { return "*" + x; }) });
       }
-
-      return { imgt_version: "Latest (live fallback)", hats_count: 0, p_groups, alleles: allelesMap };
+      return { imgt_version: "Latest (IMGT live)", p_groups, alleles: allelesMap };
     }
 
     async function loadData() {
-      setStatus("", "Sincronizzazione dati...");
+      document.getElementById("statusText").textContent = "Sincronizzazione...";
       try {
         const res = await fetch("./data/hats_2field.json?t=" + Date.now());
-        if (!res.ok) throw new Error("JSON non trovato");
-        dataset = await res.json();
-        buildRowsFromDataset(dataset);
-        const mode = overrideHatsMap.size > 0
-          ? "Override locale (" + overrideHatsMap.size + " alleli)"
-          : (dataset.hats_count > 0 ? "HATS auto-sync (" + dataset.hats_count + " alleli)" : "WHO / IMGT-HLA");
-        document.getElementById("statSerMode").textContent = mode;
-        document.getElementById("statSource").textContent = "IMGT v" + (dataset.imgt_version || "Latest");
-        setStatus(dataset.hats_count > 0 ? "hats" : "live", "Auto-sync • IMGT v" + (dataset.imgt_version || "Latest"));
-      } catch (err) {
-        dataset = await loadFallbackFromIMGT();
-        buildRowsFromDataset(dataset);
-        document.getElementById("statSerMode").textContent = "Fallback WHO / IMGT-HLA";
-        document.getElementById("statSource").textContent = dataset.imgt_version;
-        setStatus("live", "Fallback Live");
+        if (!res.ok) throw new Error("no json");
+        const data = await res.json();
+        buildRowsFromData(data);
+        document.getElementById("statVer").textContent = data.imgt_version || "Latest";
+        document.getElementById("statusText").textContent = "IMGT/HLA v" + (data.imgt_version || "Latest");
+      } catch (e) {
+        const data = await loadFallbackIMGT();
+        buildRowsFromData(data);
+        document.getElementById("statVer").textContent = data.imgt_version;
+        document.getElementById("statusText").textContent = "IMGT/HLA Live";
       }
     }
 
     function applyFilters() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
       const loc = document.getElementById("locusSelect").value;
-      const onlyDisc = document.getElementById("onlyDiscordant").checked;
-
+      const onlyDiff = document.getElementById("onlyDiff").checked;
       filteredRows = allRows.filter(function(r) {
         if (loc !== "ALL" && r.locus !== loc) return false;
-        if (onlyDisc && !r.discordant) return false;
+        if (onlyDiff && !r.hasDiff) return false;
         if (!q) return true;
-        const hay = [r.locus, r.pgroup, r.alleles.join(" "), r.broad.join(" "), r.split.join(" "), r.associated.join(" "), r.hats.join(" "), r.discordanceDetails.join(" ")].join(" ").toLowerCase();
-        return hay.includes(q);
+        return [r.pgroup, r.alleles.join(" "), r.qualifier, r.associated, r.broad, r.split, r.diffs.join(" ")].join(" ").toLowerCase().includes(q);
       });
       currentPage = 1;
       renderTable();
     }
 
     function renderTable() {
-      const pageSize = parseInt(document.getElementById("pageSizeSelect").value, 10);
-      const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+      const size = parseInt(document.getElementById("pageSizeSelect").value, 10);
+      const totalPages = Math.max(1, Math.ceil(filteredRows.length / size));
       if (currentPage > totalPages) currentPage = totalPages;
-      const start = (currentPage - 1) * pageSize;
-      const pageRows = filteredRows.slice(start, start + pageSize);
+      const pageRows = filteredRows.slice((currentPage - 1) * size, currentPage * size);
 
       document.getElementById("statShown").textContent = filteredRows.length;
       document.getElementById("statTotal").textContent = allRows.length;
-      document.getElementById("statDisc").textContent = filteredRows.filter(function(r) { return r.discordant; }).length;
-      document.getElementById("pageInfo").textContent = "Pagina " + currentPage + " di " + totalPages + " (" + filteredRows.length + " risultati)";
+      document.getElementById("statDiff").textContent = filteredRows.filter(function(r) { return r.hasDiff; }).length;
+      document.getElementById("pageInfo").textContent = "Pagina " + currentPage + " di " + totalPages;
 
       const tbody = document.getElementById("tableBody");
       if (!pageRows.length) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:#6c757d;">Nessun risultato trovato.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:#6c757d;">Nessun risultato.</td></tr>';
         return;
       }
-
       tbody.innerHTML = pageRows.map(function(r) {
-        const serCell = function(arr) { return (arr.length === 1 && arr[0] === "—") ? '<span class="badge-na">—</span>' : arr.join(", "); };
-        const qText = r.hats.join(", ");
-        const qHtml = (qText === "FULL" || qText === "Full") ? '<span class="badge badge-full">FULL</span>' : qText;
-        const statusHtml = r.discordant
-          ? '<span class="badge badge-warn">⚠ Discordanza</span><div class="disc-detail">' + r.discordanceDetails.join("<br>") + '</div>'
-          : '<span class="badge badge-ok">OK</span>';
-        const hatsTag = r.isHats ? ' <span class="hats-pill">HATS</span>' : '';
-
-        return '<tr class="' + (r.discordant ? "row-discordant" : "") + '">'
-          + '<td><strong>' + r.locus + '</strong></td>'
-          + '<td class="pcode">' + r.pgroup + hatsTag + '</td>'
-          + '<td class="num-col">' + r.alleles.length + '</td>'
+        const diffHtml = r.hasDiff
+          ? '<span class="badge badge-warn">Differenze</span>' + r.diffs.map(function(d) { return '<div class="diff-item">' + d + '</div>'; }).join("")
+          : '<span class="badge badge-ok">Nessuna</span>';
+        return '<tr class="' + (r.hasDiff ? "has-diff" : "") + '">'
+          + '<td class="pcode">' + r.pgroup + '</td>'
           + '<td class="alleles-list">' + r.alleles.join(", ") + '</td>'
-          + '<td>' + serCell(r.broad) + '</td>'
-          + '<td>' + serCell(r.split) + '</td>'
-          + '<td>' + serCell(r.associated) + '</td>'
-          + '<td>' + qHtml + '</td>'
-          + '<td>' + statusHtml + '</td>'
+          + '<td>' + r.qualifier + '</td>'
+          + '<td>' + r.associated + '</td>'
+          + '<td>' + r.broad + '</td>'
+          + '<td>' + r.split + '</td>'
+          + '<td>' + diffHtml + '</td>'
           + '</tr>';
       }).join("");
     }
 
-    function downloadFile(content, filename, mime) {
-      const blob = new Blob([content], { type: mime });
-      const url = URL.createObjectURL(blob);
+    function downloadFile(content, name, mime) {
       const a = document.createElement("a");
-      a.href = url; a.download = filename; a.click();
-      URL.revokeObjectURL(url);
+      a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+      a.download = name;
+      a.click();
     }
 
-    document.getElementById("hatsFileInput").addEventListener("change", function(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(evt) {
-        const lines = evt.target.result.split(/\r?\n/).filter(function(l) { return l.trim(); });
-        if (lines.length < 2) return;
-        const delim = lines[0].includes("\t") ? "\t" : (lines[0].includes(";") ? ";" : ",");
-        const headers = lines[0].split(delim).map(function(h) { return h.replace(/^"|"$/g, "").trim().toLowerCase(); });
-        const iA = headers.findIndex(function(h) { return h.includes("allele"); });
-        const iB = headers.findIndex(function(h) { return h.includes("broad"); });
-        const iS = headers.findIndex(function(h) { return h.includes("split"); });
-        const iAs = headers.findIndex(function(h) { return h.includes("assoc"); });
-        const iQ = headers.findIndex(function(h) { return h.includes("qual"); });
-        const map = new Map();
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(delim).map(function(c) { return c.replace(/^"|"$/g, "").trim(); });
-          if (iA < 0 || !cols[iA] || !cols[iA].includes("*")) continue;
-          const parts = cols[iA].replace(/^HLA-/, "").split("*");
-          const key = parts[0].toUpperCase() + "*" + toTwoField(parts[1]);
-          map.set(key, {
-            broad: iB >= 0 ? cols[iB] : "",
-            split: iS >= 0 ? cols[iS] : "",
-            associated: iAs >= 0 ? cols[iAs] : "",
-            qualifier: iQ >= 0 ? cols[iQ] : ""
-          });
-        }
-        overrideHatsMap = map;
-        if (dataset) buildRowsFromDataset(dataset);
-        document.getElementById("statSerMode").textContent = "Override locale (" + map.size + " alleli)";
-        setStatus("hats", "Override HATS • " + map.size + " alleli");
-      };
-      reader.readAsText(file);
-    });
-
-    document.getElementById("btnExportCSV").addEventListener("click", function() {
-      const header = ["Locus","P_Group","N_Alleli","Alleli_2_Campi","HATS_Broad","HATS_Split","HATS_Associated","Qualifier","Sorgente","Discordanza","Dettaglio"];
-      const lines = [header.join(";")];
+    document.getElementById("btnCSV").addEventListener("click", function() {
+      const lines = [["P group","allele list","Qualifier","HATS Associated","HATS Broad","HATS Split","difference with WHO"].join(";")];
       for (const r of filteredRows) {
-        lines.push([r.locus, r.pgroup, r.alleles.length, '"' + r.alleles.join(", ") + '"', '"' + r.broad.join(", ") + '"', '"' + r.split.join(", ") + '"', '"' + r.associated.join(", ") + '"', '"' + r.hats.join(", ") + '"', r.isHats ? "HATS" : "WHO", r.discordant ? "SI" : "NO", '"' + r.discordanceDetails.join(" | ") + '"'].join(";"));
+        lines.push([r.pgroup, '"' + r.alleles.join(", ") + '"', '"' + r.qualifier + '"', '"' + r.associated + '"', '"' + r.broad + '"', '"' + r.split + '"', '"' + r.diffs.join(" | ") + '"'].join(";"));
       }
-      downloadFile(lines.join("\n"), "hla_p_groups_hats_serology.csv", "text/csv;charset=utf-8;");
+      downloadFile(lines.join("\n"), "hla_p_groups_hats_who.csv", "text/csv;charset=utf-8;");
     });
-
-    document.getElementById("btnExportTXT").addEventListener("click", function() {
-      const lines = ["# Locus*;P_Group;N_Alleles;Alleles_2Field;HATS_Broad;HATS_Split;HATS_Associated;Qualifier;Source;Discordance"];
+    document.getElementById("btnTXT").addEventListener("click", function() {
+      const lines = ["# P group;allele list;Qualifier;HATS Associated;HATS Broad;HATS Split;difference with WHO"];
       for (const r of filteredRows) {
-        lines.push(r.locus + "*;" + r.pgroup.split("*")[1] + ";" + r.alleles.length + ";" + r.alleles.join("/") + ";" + r.broad.join("/") + ";" + r.split.join("/") + ";" + r.associated.join("/") + ";" + r.hats.join("/") + ";" + (r.isHats ? "HATS" : "WHO") + ";" + (r.discordant ? "DISCORDANT" : "OK"));
+        lines.push([r.pgroup, r.alleles.join("/"), r.qualifier, r.associated, r.broad, r.split, r.diffs.join(" | ")].join(";"));
       }
-      downloadFile(lines.join("\n"), "hla_p_groups_hats_serology.txt", "text/plain;charset=utf-8;");
+      downloadFile(lines.join("\n"), "hla_p_groups_hats_who.txt", "text/plain;charset=utf-8;");
     });
-
-    document.getElementById("btnExportPDF").addEventListener("click", function() { window.print(); });
-    document.getElementById("btnSync").addEventListener("click", loadData);
+    document.getElementById("btnPDF").addEventListener("click", function() { window.print(); });
+    document.getElementById("btnReload").addEventListener("click", loadData);
     document.getElementById("searchInput").addEventListener("input", applyFilters);
     document.getElementById("locusSelect").addEventListener("change", applyFilters);
-    document.getElementById("onlyDiscordant").addEventListener("change", applyFilters);
+    document.getElementById("onlyDiff").addEventListener("change", applyFilters);
     document.getElementById("pageSizeSelect").addEventListener("change", function() { currentPage = 1; renderTable(); });
     document.getElementById("prevPage").addEventListener("click", function() { if (currentPage > 1) { currentPage--; renderTable(); } });
     document.getElementById("nextPage").addEventListener("click", function() { currentPage++; renderTable(); });
