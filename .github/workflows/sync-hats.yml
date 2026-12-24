@@ -26,13 +26,14 @@ jobs:
           rm -rf hats_src
           git clone --depth 1 https://github.com/kosoegawa/HATS.git hats_src
           mkdir -p hats_src/input
-          BASE="https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest"
-          curl -fsSL "$BASE/hla_prot.fasta" -o hats_src/input/hla_prot.fasta
+          FASTA_BASE="https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/fasta"
+          MSF_BASE="https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/msf"
+          curl -fsSL "$FASTA_BASE/hla_prot.fasta" -o hats_src/input/hla_prot.fasta
           for f in \
             A_prot.msf B_prot.msf C_prot.msf DRB_prot.msf \
             DPA1_prot.msf DPB1_prot.msf DQA1_prot.msf DQB1_prot.msf
           do
-            curl -fsSL "$BASE/$f" -o "hats_src/input/$f"
+            curl -fsSL "$MSF_BASE/$f" -o "hats_src/input/$f"
           done
           chmod +x hats_src/run.sh hats_src/run*.pl hats_src/combine.pl
           (cd hats_src && ./run.sh)
