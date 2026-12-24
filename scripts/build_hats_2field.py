@@ -2,13 +2,14 @@ import json
 import os
 import re
 import urllib.request
+import csv
 from datetime import datetime, timezone
 
 WMDA_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/"
 PRE2026_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/pre2026/"
 HATS_DIRS = [
-    "hats_src/output/TWOPRACTICAL",
     "hats_src/output/COMBINED",
+    "hats_src/output/TWOPRACTICAL",
     "hats_src/output/PRACTICAL",
     "hats_src/output/TWORESULTS",
     "hats_src/output/RESULTS",
@@ -96,82 +97,70 @@ def parse_rel_ser_ser(text: str) -> tuple[dict, dict]:
     return split_to_broad, assoc_to_parent
 
 
-def parse_hats_outputs(split_to_broad: dict, assoc_to_parent: dict) -> tuple[dict, list[str]]:
+def parse_hats_outputs() -> tuple[dict, list[str]]:
     hats_map = {}
     files_used = []
     for base_dir in HATS_DIRS:
         if not os.path.isdir(base_dir):
             continue
         for root, _, files in os.walk(base_dir):
-            for fn in sorted(files):
+            for fn in sorted(
+                files,
+                key=lambda name: (
+                    "Protein_Antigen_Table" not in name or "Practical" in name,
+                    name,
+                ),
+            ):
                 if fn.startswith("."):
                     continue
                 path = os.path.join(root, fn)
                 try:
-                    with open(path, "r", encoding="utf-8", errors="replace") as f:
-                        text = f.read()
+                    with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+                        reader = csv.DictReader(f)
+                        if not reader.fieldnames:
+                            continue
+                        columns = {name.strip().lower(): name for name in reader.fieldnames if name}
+                        allele_col = columns.get("protein") or columns.get("allele")
+                        qualifier_col = columns.get("qualifier") or columns.get("qualifiers")
+                        associated_col = columns.get("associated") or columns.get("an") or columns.get("parent")
+                        split_col = columns.get("split")
+                        broad_col = columns.get("broad") or columns.get("br")
+                        if not allele_col or not broad_col:
+                            continue
+                        records = list(reader)
                 except OSError:
                     continue
                 parsed = 0
-                for line in text.splitlines():
-                    s = line.strip()
-                    if not s or s.startswith("#"):
-                        continue
-                    delim = "\t" if "\t" in s else (";" if ";" in s else ",")
-                    cols = [c.strip().strip('"') for c in s.split(delim)]
-                    if len(cols) < 2:
-                        continue
-                    m = None
-                    idx_found = -1
-                    for i, c in enumerate(cols[:3]):
-                        mm = re.search(r"(?:HLA-)?([A-Z0-9]+)\*([0-9]{1,3}:[0-9]{1,3})", c)
-                        if mm:
-                            m = mm
-                            idx_found = i
-                            break
+                for row in records:
+                    m = re.search(r"(?:HLA-)?([A-Z0-9]+)\*([0-9]{1,3}:[0-9]{1,3})", row.get(allele_col, ""))
                     if not m:
                         continue
                     locus = normalize_locus(m.group(1))
                     if locus not in TARGET_LOCI:
                         continue
                     key = f"{locus}*{to_two_field(m.group(2))}"
-                    qual = ""
-                    assoc_l, split_l, broad_l = [], [], []
-                    for c in [clean_token(x) for x in cols[idx_found + 1:]]:
-                        if not c:
-                            continue
-                        up = c.upper()
-                        if up in {"F", "S", "I", "U", "FULL", "SPLIT", "INTERMEDIATE", "UNCERTAIN", "HATS"}:
-                            if not qual:
-                                qual = {"F": "Full", "S": "Split", "I": "Intermediate", "U": "Uncertain"}.get(up, c)
-                            continue
-                        for tok in re.split(r"[/,\s]+", c):
-                            fmt = format_ser(locus, tok)
-                            if not fmt:
-                                continue
-                            bare = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", fmt, flags=re.I)
-                            if f"{locus}:{bare}" in assoc_to_parent or f"{locus}:{fmt}" in assoc_to_parent:
-                                if fmt not in assoc_l:
-                                    assoc_l.append(fmt)
-                            elif f"{locus}:{bare}" in split_to_broad or f"{locus}:{fmt}" in split_to_broad:
-                                if fmt not in split_l:
-                                    split_l.append(fmt)
-                                b_raw = split_to_broad.get(f"{locus}:{bare}") or split_to_broad.get(f"{locus}:{fmt}") or ""
-                                b_fmt = format_ser(locus, b_raw)
-                                if b_fmt and b_fmt not in broad_l:
-                                    broad_l.append(b_fmt)
-                            else:
-                                if fmt not in broad_l:
-                                    broad_l.append(fmt)
-                    if qual or assoc_l or split_l or broad_l:
-                        prev = hats_map.get(key, {})
-                        hats_map[key] = {
-                            "qualifier": qual or prev.get("qualifier", ""),
-                            "associated": ", ".join(assoc_l) or prev.get("associated", ""),
-                            "split": ", ".join(split_l) or prev.get("split", ""),
-                            "broad": ", ".join(broad_l) or prev.get("broad", ""),
-                        }
-                        parsed += 1
+                    if key in hats_map:
+                        continue
+                    qual = clean_token(row.get(qualifier_col, "")) if qualifier_col else ""
+                    qual = {"F": "Full", "S": "Serotype", "I": "Incomplete", "U": "Unassigned"}.get(qual.upper(), qual)
+
+                    def get_antigens(column: str | None) -> str:
+                        if not column:
+                            return ""
+                        values = []
+                        for token in re.split(r"[,;/\s]+", clean_token(row.get(column, ""))):
+                            value = clean_token(token)
+                            if value and value not in values:
+                                values.append(value)
+                        return ", ".join(values)
+
+                    hats_map[key] = {
+                        "qualifier": qual,
+                        "associated": get_antigens(associated_col),
+                        "split": get_antigens(split_col),
+                        "broad": get_antigens(broad_col),
+                    }
+                    parsed += 1
                 if parsed:
                     files_used.append(f"{path} ({parsed})")
     return hats_map, files_used
@@ -251,7 +240,7 @@ def main() -> None:
     dna_ser_text = fetch_text(WMDA_BASE + "rel_dna_ser.txt")
 
     split_to_broad, assoc_to_parent = parse_rel_ser_ser(ser_ser_text)
-    hats_map, hats_files = parse_hats_outputs(split_to_broad, assoc_to_parent)
+    hats_map, hats_files = parse_hats_outputs()
     wmda_map = parse_rel_dna_ser(dna_ser_text, split_to_broad, assoc_to_parent)
 
     who_pre_map = {}
@@ -268,7 +257,8 @@ def main() -> None:
         base = wmda_map.get(key, {})
         hats = hats_map.get(key, {})
         locus = base.get("locus") or key.split("*", 1)[0]
-        qualifier = hats.get("qualifier") or base.get("qualifier", "")
+        qualifier = hats.get("qualifier", "")
+        who_qualifier = base.get("qualifier", "")
         associated = hats.get("associated") or base.get("associated", "")
         split = hats.get("split") or base.get("split", "")
         broad = hats.get("broad") or base.get("broad", "")
@@ -282,6 +272,7 @@ def main() -> None:
 
         alleles_out[key] = {
             "qualifier": qualifier,
+            "who_qualifier": who_qualifier,
             "associated": associated,
             "split": split,
             "broad": broad,
