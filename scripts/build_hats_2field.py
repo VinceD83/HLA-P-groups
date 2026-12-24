@@ -1,30 +1,27 @@
-import gzip
-import io
 import json
 import os
 import re
 import urllib.request
 from datetime import datetime, timezone
 
-IMGTHLA_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/"
+IMGTHLA_WMDA_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/"
 PRE2026_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/pre2026/"
-SEROTYPE_GRAPHQL_URL = "https://www.serotype.org/api/graphql"
-SEROTYPE_DOCS_URL = "https://www.serotype.org/api_docs"
+HATS_OUTPUT_DIRS = [
+    "hats_src/output/TWOPRACTICAL",
+    "hats_src/output/COMBINED",
+    "hats_src/output/PRACTICAL",
+    "hats_src/output/TWORESULTS",
+    "hats_src/output/RESULTS",
+    "hats_src/output/LEGACY",
+]
 
 TARGET_LOCI = {"A", "B", "C", "DRB1", "DRB3", "DRB4", "DRB5", "DQA1", "DQB1", "DPA1", "DPB1"}
 
 
-def fetch_bytes(url: str, timeout: int = 35, extra_headers: dict | None = None) -> bytes:
-    headers = {"User-Agent": "hla-hats-sync-action"}
-    if extra_headers:
-        headers.update(extra_headers)
-    req = urllib.request.Request(url, headers=headers)
+def fetch_text(url: str, timeout: int = 35) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": "hla-hats-sync-action"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
-
-
-def fetch_text(url: str, timeout: int = 35, extra_headers: dict | None = None) -> str:
-    return fetch_bytes(url, timeout=timeout, extra_headers=extra_headers).decode("utf-8", errors="replace")
+        return resp.read().decode("utf-8", errors="replace")
 
 
 def normalize_locus(raw: str) -> str:
@@ -80,10 +77,9 @@ def canonical_antigen_set(locus: str, raw_text: str) -> set[str]:
     return out
 
 
-def parse_rel_ser_ser(text: str) -> tuple[dict, dict, dict]:
+def parse_rel_ser_ser(text: str) -> tuple[dict, dict]:
     split_to_broad = {}
     assoc_to_parent = {}
-    broad_to_splits = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
             continue
@@ -92,148 +88,108 @@ def parse_rel_ser_ser(text: str) -> tuple[dict, dict, dict]:
             continue
         locus = normalize_locus(parts[0])
         broad = clean_token(parts[1])
-        splits = [clean_token(s) for s in (parts[2].split("/") if len(parts) > 2 else [])]
-        splits = [s for s in splits if s]
-        assocs = [clean_token(a) for a in (parts[3].split("/") if len(parts) > 3 else [])]
-        assocs = [a for a in assocs if a]
-        if broad:
-            broad_to_splits.setdefault(f"{locus}:{broad}", []).extend(splits)
+        splits = [clean_token(s) for s in (parts[2].split("/") if len(parts) > 2 else []) if clean_token(s)]
+        assocs = [clean_token(a) for a in (parts[3].split("/") if len(parts) > 3 else []) if clean_token(a)]
         for sp in splits:
             split_to_broad[f"{locus}:{sp}"] = broad
         for a in assocs:
             assoc_to_parent[f"{locus}:{a}"] = broad
-    return split_to_broad, assoc_to_parent, broad_to_splits
+    return split_to_broad, assoc_to_parent
 
 
-def fetch_serotype_bulk_url(api_key: str) -> tuple[dict, str]:
-    """
-    Se SEROTYPE_BULK_URL (es. URL bulk .json.gz / .csv.gz / .tsv.gz da serotype.org)
-    è configurato nei Secret di GitHub Actions, scarica e normalizza i dati HATS completi.
-    """
-    bulk_url = os.environ.get("SEROTYPE_BULK_URL", "").strip()
-    if not bulk_url:
-        return {}, ""
-    headers = {"x-api-key": api_key} if api_key else {}
-    raw = fetch_bytes(bulk_url, timeout=60, extra_headers=headers)
-    if bulk_url.endswith(".gz") or raw[:2] == b"\x1f\x8b":
-        raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
-    text = raw.decode("utf-8", errors="replace")
+def parse_hats_output_files(split_to_broad: dict, assoc_to_parent: dict) -> tuple[dict, list[str]]:
+    hats_map = {}
+    files_used = []
 
-    out = {}
-    stripped = text.lstrip()
-    if stripped.startswith("{") or stripped.startswith("["):
-        payload = json.loads(stripped)
-        rows = payload if isinstance(payload, list) else (payload.get("data") or payload.get("alleles") or [])
-        for row in rows:
-            allele_raw = re.sub(r"^HLA-", "", str(row.get("allele") or row.get("name") or "")).strip()
-            if "*" not in allele_raw:
+    candidate_files = []
+    for base_dir in HATS_OUTPUT_DIRS:
+        if not os.path.isdir(base_dir):
+            continue
+        for root, _, files in os.walk(base_dir):
+            for fn in sorted(files):
+                if fn.startswith("."):
+                    continue
+                candidate_files.append(os.path.join(root, fn))
+
+    for path in candidate_files:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+
+        parsed_in_file = 0
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
                 continue
-            locus, rest = allele_raw.split("*", 1)
-            locus = normalize_locus(locus)
+            delim = "\t" if "\t" in s else (";" if ";" in s else ",")
+            cols = [c.strip().strip('"') for c in s.split(delim)]
+            if len(cols) < 2:
+                continue
+
+            allele_match = None
+            allele_idx = -1
+            for idx, col in enumerate(cols[:3]):
+                m = re.search(r"(?:HLA-)?([A-Z0-9]+)\*([0-9]{1,3}:[0-9]{1,3})", col)
+                if m:
+                    allele_match = m
+                    allele_idx = idx
+                    break
+            if not allele_match:
+                continue
+
+            locus = normalize_locus(allele_match.group(1))
             if locus not in TARGET_LOCI:
                 continue
-            key = f"{locus}*{to_two_field(rest)}"
-            out[key] = {
-                "qualifier": clean_token(str(row.get("qualifier") or row.get("hats_level") or "")),
-                "associated": clean_token(str(row.get("hats_associated") or row.get("hatsAssociated") or "")),
-                "split": clean_token(str(row.get("hats_split") or row.get("hatsSplit") or "")),
-                "broad": clean_token(str(row.get("hats_broad") or row.get("hatsBroad") or "")),
-                "who": clean_token(str(row.get("who") or row.get("who_status") or "")),
-            }
-        return out, "serotype.org bulk JSON"
+            key = f"{locus}*{to_two_field(allele_match.group(2))}"
 
-    lines = [l for l in text.splitlines() if l.strip()]
-    if len(lines) >= 2:
-        delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
-        headers_row = [h.strip().strip('"').lower() for h in lines[0].split(delim)]
-        idx_all = next((i for i, h in enumerate(headers_row) if "allele" in h), -1)
-        if idx_all >= 0:
-            idx_q = next((i for i, h in enumerate(headers_row) if "qual" in h or "level" in h), -1)
-            idx_a = next((i for i, h in enumerate(headers_row) if "assoc" in h), -1)
-            idx_s = next((i for i, h in enumerate(headers_row) if "split" in h), -1)
-            idx_b = next((i for i, h in enumerate(headers_row) if "broad" in h), -1)
-            idx_w = next((i for i, h in enumerate(headers_row) if h == "who" or "who" in h), -1)
-            for line in lines[1:]:
-                cols = [c.strip().strip('"') for c in line.split(delim)]
-                if idx_all >= len(cols) or "*" not in cols[idx_all]:
+            rest_cols = [clean_token(c) for c in cols[allele_idx + 1:]]
+            if not rest_cols:
+                continue
+
+            qual = ""
+            assoc_list, split_list, broad_list = [], [], []
+
+            for c in rest_cols:
+                up = c.upper()
+                if up in {"F", "S", "I", "U", "FULL", "SPLIT", "INTERMEDIATE", "UNCERTAIN", "HATS"}:
+                    if not qual:
+                        qual = "Full" if up == "F" else ("Split" if up == "S" else ("Intermediate" if up == "I" else ("Uncertain" if up == "U" else c)))
                     continue
-                locus, rest = re.sub(r"^HLA-", "", cols[idx_all]).split("*", 1)
-                locus = normalize_locus(locus)
-                if locus not in TARGET_LOCI:
-                    continue
-                key = f"{locus}*{to_two_field(rest)}"
-                out[key] = {
-                    "qualifier": clean_token(cols[idx_q]) if 0 <= idx_q < len(cols) else "",
-                    "associated": clean_token(cols[idx_a]) if 0 <= idx_a < len(cols) else "",
-                    "split": clean_token(cols[idx_s]) if 0 <= idx_s < len(cols) else "",
-                    "broad": clean_token(cols[idx_b]) if 0 <= idx_b < len(cols) else "",
-                    "who": clean_token(cols[idx_w]) if 0 <= idx_w < len(cols) else "",
+                for tok in re.split(r"[/,\s]+", c):
+                    fmt = format_ser(locus, tok)
+                    if not fmt:
+                        continue
+                    bare = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", fmt, flags=re.I)
+                    if f"{locus}:{bare}" in assoc_to_parent or f"{locus}:{fmt}" in assoc_to_parent:
+                        if fmt not in assoc_list:
+                            assoc_list.append(fmt)
+                    elif f"{locus}:{bare}" in split_to_broad or f"{locus}:{fmt}" in split_to_broad:
+                        if fmt not in split_list:
+                            split_list.append(fmt)
+                        b_raw = split_to_broad.get(f"{locus}:{bare}") or split_to_broad.get(f"{locus}:{fmt}") or ""
+                        b_fmt = format_ser(locus, b_raw)
+                        if b_fmt and b_fmt not in broad_list:
+                            broad_list.append(b_fmt)
+                    else:
+                        if fmt not in broad_list:
+                            broad_list.append(fmt)
+
+            if qual or assoc_list or split_list or broad_list:
+                existing = hats_map.get(key, {})
+                hats_map[key] = {
+                    "qualifier": qual or existing.get("qualifier", ""),
+                    "associated": ", ".join(assoc_list) or existing.get("associated", ""),
+                    "split": ", ".join(split_list) or existing.get("split", ""),
+                    "broad": ", ".join(broad_list) or existing.get("broad", ""),
                 }
-            return out, "serotype.org bulk table"
-    return {}, ""
+                parsed_in_file += 1
 
+        if parsed_in_file > 0:
+            files_used.append(f"{path} ({parsed_in_file})")
 
-def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
-    """
-    Opzionale: se SEROTYPE_API_KEY è configurato nei Secret di GitHub Actions,
-    tenta la query GraphQL di serotype.org.
-    """
-    if not api_key:
-        return {}, ""
-    query = {
-        "query": """
-        query TwoFieldAlleles($loci: [String!]) {
-          alleles(loci: $loci, resolution: "two_field") {
-            allele
-            qualifier
-            hats_associated
-            hats_split
-            hats_broad
-            who
-          }
-        }
-        """,
-        "variables": {"loci": sorted(TARGET_LOCI)},
-    }
-    body = json.dumps(query).encode("utf-8")
-    req = urllib.request.Request(
-        SEROTYPE_GRAPHQL_URL,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "x-api-key": api_key,
-            "User-Agent": "hla-hats-sync-action",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
-        if payload.get("errors"):
-            print(f"Avviso serotype.org GraphQL errors: {payload['errors']}")
-            return {}, ""
-        items = (payload.get("data") or {}).get("alleles") or []
-        out = {}
-        for row in items:
-            raw_allele = re.sub(r"^HLA-", "", (row.get("allele") or "")).strip()
-            if "*" not in raw_allele:
-                continue
-            locus, rest = raw_allele.split("*", 1)
-            locus = normalize_locus(locus)
-            if locus not in TARGET_LOCI:
-                continue
-            key = f"{locus}*{to_two_field(rest)}"
-            out[key] = {
-                "qualifier": clean_token(row.get("qualifier")),
-                "associated": clean_token(row.get("hats_associated")),
-                "split": clean_token(row.get("hats_split")),
-                "broad": clean_token(row.get("hats_broad")),
-                "who": clean_token(row.get("who")),
-            }
-        return out, "serotype.org GraphQL API"
-    except Exception as exc:
-        print(f"Avviso serotype.org API: {exc}")
-        return {}, ""
+    return hats_map, files_used
 
 
 def parse_rel_dna_ser_wmda(text: str, split_to_broad: dict, assoc_to_parent: dict) -> dict:
@@ -253,62 +209,36 @@ def parse_rel_dna_ser_wmda(text: str, split_to_broad: dict, assoc_to_parent: dic
         poss = clean_token(parts[3])
         assumed = clean_token(parts[4])
         expert = clean_token(parts[5])
-        hats_raw = clean_token(parts[6]) if len(parts) > 6 else ""
-        qual_raw = clean_token(parts[7]) if len(parts) > 7 else ""
+        who_raw = unamb or expert or assumed or poss
+        who_tokens = [format_ser(locus, t) for t in re.split(r"[/,\s]+", who_raw)]
+        who_tokens = [t for t in who_tokens if t]
+        who_val = ", ".join(dict.fromkeys(who_tokens))
 
-        if qual_raw:
-            qualifier = qual_raw
-        elif hats_raw:
-            qualifier = "Full" if unamb else "HATS"
-        elif unamb:
-            qualifier = "Full"
-        elif expert:
-            qualifier = "Expert"
-        elif assumed:
-            qualifier = "Assumed"
-        elif poss:
-            qualifier = "Possible"
-        else:
-            qualifier = ""
-
-        source_field = hats_raw or unamb or expert or assumed or poss
-        tokens = []
-        for tok in re.split(r"[/,\s]+", source_field):
-            fmt = format_ser(locus, tok)
-            if fmt and fmt not in tokens:
-                tokens.append(fmt)
-
+        qual = "Full" if unamb else ("Expert" if expert else ("Assumed" if assumed else ("Possible" if poss else "")))
         broads, splits, assocs = [], [], []
-        for tok in tokens:
-            raw_tok = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", tok, count=1)
-            if f"{locus}:{raw_tok}" in split_to_broad or f"{locus}:{tok}" in split_to_broad:
+        for tok in who_tokens:
+            bare = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", tok, flags=re.I)
+            if f"{locus}:{bare}" in assoc_to_parent or f"{locus}:{tok}" in assoc_to_parent:
+                if tok not in assocs:
+                    assocs.append(tok)
+            elif f"{locus}:{bare}" in split_to_broad or f"{locus}:{tok}" in split_to_broad:
                 if tok not in splits:
                     splits.append(tok)
-                b_raw = split_to_broad.get(f"{locus}:{raw_tok}") or split_to_broad.get(f"{locus}:{tok}") or ""
+                b_raw = split_to_broad.get(f"{locus}:{bare}") or split_to_broad.get(f"{locus}:{tok}") or ""
                 b_fmt = format_ser(locus, b_raw)
                 if b_fmt and b_fmt not in broads:
                     broads.append(b_fmt)
-            elif f"{locus}:{raw_tok}" in assoc_to_parent or f"{locus}:{tok}" in assoc_to_parent:
-                if tok not in assocs:
-                    assocs.append(tok)
             else:
                 if tok not in broads:
                     broads.append(tok)
 
-        who_raw = unamb or expert or assumed or poss
-        who_tokens = []
-        for tok in re.split(r"[/,\s]+", who_raw):
-            fmt = format_ser(locus, tok)
-            if fmt and fmt not in who_tokens:
-                who_tokens.append(fmt)
-
         result[key] = {
             "locus": locus,
-            "qualifier": qualifier,
+            "qualifier": qual,
             "associated": ", ".join(assocs),
             "split": ", ".join(splits),
             "broad": ", ".join(broads),
-            "who": ", ".join(who_tokens),
+            "who": who_val,
         }
     return result
 
@@ -334,14 +264,13 @@ def parse_who_pre2026(text: str) -> dict:
 
 
 def main() -> None:
-    api_key = os.environ.get("SEROTYPE_API_KEY", "").strip()
+    p_text = fetch_text(IMGTHLA_WMDA_BASE + "hla_nom_p.txt")
+    ser_ser_text = fetch_text(IMGTHLA_WMDA_BASE + "rel_ser_ser.txt")
+    dna_ser_text = fetch_text(IMGTHLA_WMDA_BASE + "rel_dna_ser.txt")
 
-    p_text = fetch_text(IMGTHLA_BASE + "hla_nom_p.txt")
-    ser_ser_text = fetch_text(IMGTHLA_BASE + "rel_ser_ser.txt")
-    dna_ser_text = fetch_text(IMGTHLA_BASE + "rel_dna_ser.txt")
-
-    split_to_broad, assoc_to_parent, _ = parse_rel_ser_ser(ser_ser_text)
-    latest_map = parse_rel_dna_ser_wmda(dna_ser_text, split_to_broad, assoc_to_parent)
+    split_to_broad, assoc_to_parent = parse_rel_ser_ser(ser_ser_text)
+    hats_map, hats_files = parse_hats_output_files(split_to_broad, assoc_to_parent)
+    wmda_map = parse_rel_dna_ser_wmda(dna_ser_text, split_to_broad, assoc_to_parent)
 
     who_pre_map = {}
     try:
@@ -350,27 +279,21 @@ def main() -> None:
     except Exception:
         who_pre_map = {}
 
-    serotype_map, serotype_source = fetch_serotype_bulk_url(api_key)
-    if not serotype_map:
-        serotype_map, serotype_source = fetch_serotype_org_api(api_key)
-
     imgt_version = parse_version(p_text) or parse_version(dna_ser_text)
-    all_keys = sorted(set(latest_map.keys()) | set(serotype_map.keys()))
+    all_keys = sorted(set(wmda_map.keys()) | set(hats_map.keys()))
     alleles_out = {}
 
     for key in all_keys:
-        base = latest_map.get(key, {})
-        ext = serotype_map.get(key, {})
+        base = wmda_map.get(key, {})
+        hats = hats_map.get(key, {})
         locus = base.get("locus") or key.split("*", 1)[0]
 
-        qualifier = ext.get("qualifier") or base.get("qualifier", "")
-        associated = ext.get("associated") or base.get("associated", "")
-        split = ext.get("split") or base.get("split", "")
-        broad = ext.get("broad") or base.get("broad", "")
+        qualifier = hats.get("qualifier") or base.get("qualifier", "")
+        associated = hats.get("associated") or base.get("associated", "")
+        split = hats.get("split") or base.get("split", "")
+        broad = hats.get("broad") or base.get("broad", "")
 
-        # Usa solo WHO esplicito da serotype.org (se attivo) o pre2026; non inventa differenze quando WHO è vuoto
-        who_val = ext.get("who") if "who" in ext else (who_pre_map.get(key) or "")
-
+        who_val = who_pre_map.get(key) or base.get("who", "")
         hats_set = canonical_antigen_set(locus, " ".join([associated, split, broad]))
         who_set = canonical_antigen_set(locus, who_val)
 
@@ -407,10 +330,10 @@ def main() -> None:
 
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source": "IPD-IMGT/HLA (ANHIG/IMGTHLA Latest + pre2026)" + (f" + {serotype_source}" if serotype_source else " [WMDA derived — HATS Associated/Split require serotype.org API/bulk]"),
+        "source": "kosoegawa/HATS (source build) + IPD-IMGT/HLA (WMDA)",
         "imgt_version": imgt_version,
-        "serotype_api_docs": SEROTYPE_DOCS_URL,
-        "serotype_source_active": bool(serotype_map),
+        "hats_source_files": hats_files,
+        "hats_parsed_count": len(hats_map),
         "p_groups": p_groups,
         "alleles": alleles_out,
     }
@@ -419,7 +342,7 @@ def main() -> None:
     with open("data/hats_2field.json", "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Salvato data/hats_2field.json | IMGT v{imgt_version} | serotype_active={bool(serotype_map)} | P-groups={len(p_groups)}")
+    print(f"Salvato data/hats_2field.json | IMGT v{imgt_version} | HATS parsed: {len(hats_map)} | P-groups: {len(p_groups)}")
 
 
 if __name__ == "__main__":
