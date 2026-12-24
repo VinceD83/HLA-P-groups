@@ -1,3 +1,5 @@
+import gzip
+import io
 import json
 import os
 import re
@@ -7,14 +9,22 @@ from datetime import datetime, timezone
 IMGTHLA_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/"
 PRE2026_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/pre2026/"
 SEROTYPE_GRAPHQL_URL = "https://www.serotype.org/api/graphql"
+SEROTYPE_DOCS_URL = "https://www.serotype.org/api_docs"
 
 TARGET_LOCI = {"A", "B", "C", "DRB1", "DRB3", "DRB4", "DRB5", "DQA1", "DQB1", "DPA1", "DPB1"}
 
 
-def fetch_text(url: str, timeout: int = 30) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "hla-hats-sync-action"})
+def fetch_bytes(url: str, timeout: int = 35, extra_headers: dict | None = None) -> bytes:
+    headers = {"User-Agent": "hla-hats-sync-action"}
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+        return resp.read()
+
+
+def fetch_text(url: str, timeout: int = 35, extra_headers: dict | None = None) -> str:
+    return fetch_bytes(url, timeout=timeout, extra_headers=extra_headers).decode("utf-8", errors="replace")
 
 
 def normalize_locus(raw: str) -> str:
@@ -31,26 +41,6 @@ def parse_version(text: str) -> str:
         if line.lower().startswith("# version:"):
             return line.split(":", 1)[1].strip()
     return "Latest"
-
-
-def parse_rel_ser_ser(text: str) -> tuple[dict, dict]:
-    split_to_broad = {}
-    assoc_to_parent = {}
-    for line in text.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split(";")
-        if len(parts) < 2:
-            continue
-        locus = normalize_locus(parts[0])
-        broad = parts[1].strip()
-        splits = [s.strip() for s in (parts[2].split("/") if len(parts) > 2 else []) if s.strip()]
-        assocs = [s.strip() for s in (parts[3].split("/") if len(parts) > 3 else []) if s.strip()]
-        for sp in splits:
-            split_to_broad[f"{locus}:{sp}"] = broad
-        for a in assocs:
-            assoc_to_parent[f"{locus}:{a}"] = broad
-    return split_to_broad, assoc_to_parent
 
 
 def clean_token(val: str) -> str:
@@ -78,10 +68,115 @@ def format_ser(locus: str, val: str) -> str:
     return f"{prefix}{v}"
 
 
+def canonical_antigen_set(locus: str, raw_text: str) -> set[str]:
+    out = set()
+    for tok in re.split(r"[,;/\s]+", raw_text or ""):
+        fmt = format_ser(locus, tok)
+        if not fmt:
+            continue
+        bare = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", fmt, flags=re.I).strip().lower()
+        if bare:
+            out.add(bare)
+    return out
+
+
+def parse_rel_ser_ser(text: str) -> tuple[dict, dict, dict]:
+    split_to_broad = {}
+    assoc_to_parent = {}
+    broad_to_splits = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(";")
+        if len(parts) < 2:
+            continue
+        locus = normalize_locus(parts[0])
+        broad = clean_token(parts[1])
+        splits = [clean_token(s) for s in (parts[2].split("/") if len(parts) > 2 else [])]
+        splits = [s for s in splits if s]
+        assocs = [clean_token(a) for a in (parts[3].split("/") if len(parts) > 3 else [])]
+        assocs = [a for a in assocs if a]
+        if broad:
+            broad_to_splits.setdefault(f"{locus}:{broad}", []).extend(splits)
+        for sp in splits:
+            split_to_broad[f"{locus}:{sp}"] = broad
+        for a in assocs:
+            assoc_to_parent[f"{locus}:{a}"] = broad
+    return split_to_broad, assoc_to_parent, broad_to_splits
+
+
+def fetch_serotype_bulk_url(api_key: str) -> tuple[dict, str]:
+    """
+    Se SEROTYPE_BULK_URL (es. URL bulk .json.gz / .csv.gz / .tsv.gz da serotype.org)
+    è configurato nei Secret di GitHub Actions, scarica e normalizza i dati HATS completi.
+    """
+    bulk_url = os.environ.get("SEROTYPE_BULK_URL", "").strip()
+    if not bulk_url:
+        return {}, ""
+    headers = {"x-api-key": api_key} if api_key else {}
+    raw = fetch_bytes(bulk_url, timeout=60, extra_headers=headers)
+    if bulk_url.endswith(".gz") or raw[:2] == b"\x1f\x8b":
+        raw = gzip.GzipFile(fileobj=io.BytesIO(raw)).read()
+    text = raw.decode("utf-8", errors="replace")
+
+    out = {}
+    stripped = text.lstrip()
+    if stripped.startswith("{") or stripped.startswith("["):
+        payload = json.loads(stripped)
+        rows = payload if isinstance(payload, list) else (payload.get("data") or payload.get("alleles") or [])
+        for row in rows:
+            allele_raw = re.sub(r"^HLA-", "", str(row.get("allele") or row.get("name") or "")).strip()
+            if "*" not in allele_raw:
+                continue
+            locus, rest = allele_raw.split("*", 1)
+            locus = normalize_locus(locus)
+            if locus not in TARGET_LOCI:
+                continue
+            key = f"{locus}*{to_two_field(rest)}"
+            out[key] = {
+                "qualifier": clean_token(str(row.get("qualifier") or row.get("hats_level") or "")),
+                "associated": clean_token(str(row.get("hats_associated") or row.get("hatsAssociated") or "")),
+                "split": clean_token(str(row.get("hats_split") or row.get("hatsSplit") or "")),
+                "broad": clean_token(str(row.get("hats_broad") or row.get("hatsBroad") or "")),
+                "who": clean_token(str(row.get("who") or row.get("who_status") or "")),
+            }
+        return out, "serotype.org bulk JSON"
+
+    lines = [l for l in text.splitlines() if l.strip()]
+    if len(lines) >= 2:
+        delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
+        headers_row = [h.strip().strip('"').lower() for h in lines[0].split(delim)]
+        idx_all = next((i for i, h in enumerate(headers_row) if "allele" in h), -1)
+        if idx_all >= 0:
+            idx_q = next((i for i, h in enumerate(headers_row) if "qual" in h or "level" in h), -1)
+            idx_a = next((i for i, h in enumerate(headers_row) if "assoc" in h), -1)
+            idx_s = next((i for i, h in enumerate(headers_row) if "split" in h), -1)
+            idx_b = next((i for i, h in enumerate(headers_row) if "broad" in h), -1)
+            idx_w = next((i for i, h in enumerate(headers_row) if h == "who" or "who" in h), -1)
+            for line in lines[1:]:
+                cols = [c.strip().strip('"') for c in line.split(delim)]
+                if idx_all >= len(cols) or "*" not in cols[idx_all]:
+                    continue
+                locus, rest = re.sub(r"^HLA-", "", cols[idx_all]).split("*", 1)
+                locus = normalize_locus(locus)
+                if locus not in TARGET_LOCI:
+                    continue
+                key = f"{locus}*{to_two_field(rest)}"
+                out[key] = {
+                    "qualifier": clean_token(cols[idx_q]) if 0 <= idx_q < len(cols) else "",
+                    "associated": clean_token(cols[idx_a]) if 0 <= idx_a < len(cols) else "",
+                    "split": clean_token(cols[idx_s]) if 0 <= idx_s < len(cols) else "",
+                    "broad": clean_token(cols[idx_b]) if 0 <= idx_b < len(cols) else "",
+                    "who": clean_token(cols[idx_w]) if 0 <= idx_w < len(cols) else "",
+                }
+            return out, "serotype.org bulk table"
+    return {}, ""
+
+
 def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
     """
     Opzionale: se SEROTYPE_API_KEY è configurato nei Secret di GitHub Actions,
-    interroga l'API GraphQL di serotype.org per ottenere i dati HATS completi.
+    tenta la query GraphQL di serotype.org.
     """
     if not api_key:
         return {}, ""
@@ -91,9 +186,9 @@ def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
           alleles(loci: $loci, resolution: "two_field") {
             allele
             qualifier
-            hatsAssociated
-            hatsBroad
-            hatsSplit
+            hats_associated
+            hats_split
+            hats_broad
             who
           }
         }
@@ -114,6 +209,9 @@ def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
     try:
         with urllib.request.urlopen(req, timeout=45) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if payload.get("errors"):
+            print(f"Avviso serotype.org GraphQL errors: {payload['errors']}")
+            return {}, ""
         items = (payload.get("data") or {}).get("alleles") or []
         out = {}
         for row in items:
@@ -127,9 +225,9 @@ def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
             key = f"{locus}*{to_two_field(rest)}"
             out[key] = {
                 "qualifier": clean_token(row.get("qualifier")),
-                "associated": clean_token(row.get("hatsAssociated")),
-                "broad": clean_token(row.get("hatsBroad")),
-                "split": clean_token(row.get("hatsSplit")),
+                "associated": clean_token(row.get("hats_associated")),
+                "split": clean_token(row.get("hats_split")),
+                "broad": clean_token(row.get("hats_broad")),
                 "who": clean_token(row.get("who")),
             }
         return out, "serotype.org GraphQL API"
@@ -138,7 +236,7 @@ def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
         return {}, ""
 
 
-def parse_rel_dna_ser_2026(text: str, split_to_broad: dict, assoc_to_parent: dict) -> dict:
+def parse_rel_dna_ser_wmda(text: str, split_to_broad: dict, assoc_to_parent: dict) -> dict:
     result = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
@@ -205,10 +303,11 @@ def parse_rel_dna_ser_2026(text: str, split_to_broad: dict, assoc_to_parent: dic
                 who_tokens.append(fmt)
 
         result[key] = {
+            "locus": locus,
             "qualifier": qualifier,
             "associated": ", ".join(assocs),
-            "broad": ", ".join(broads),
             "split": ", ".join(splits),
+            "broad": ", ".join(broads),
             "who": ", ".join(who_tokens),
         }
     return result
@@ -241,8 +340,8 @@ def main() -> None:
     ser_ser_text = fetch_text(IMGTHLA_BASE + "rel_ser_ser.txt")
     dna_ser_text = fetch_text(IMGTHLA_BASE + "rel_dna_ser.txt")
 
-    split_to_broad, assoc_to_parent = parse_rel_ser_ser(ser_ser_text)
-    latest_map = parse_rel_dna_ser_2026(dna_ser_text, split_to_broad, assoc_to_parent)
+    split_to_broad, assoc_to_parent, _ = parse_rel_ser_ser(ser_ser_text)
+    latest_map = parse_rel_dna_ser_wmda(dna_ser_text, split_to_broad, assoc_to_parent)
 
     who_pre_map = {}
     try:
@@ -251,44 +350,39 @@ def main() -> None:
     except Exception:
         who_pre_map = {}
 
-    api_map, api_source = fetch_serotype_org_api(api_key)
-    imgt_version = parse_version(p_text) or parse_version(dna_ser_text)
+    serotype_map, serotype_source = fetch_serotype_bulk_url(api_key)
+    if not serotype_map:
+        serotype_map, serotype_source = fetch_serotype_org_api(api_key)
 
-    all_keys = sorted(set(latest_map.keys()) | set(api_map.keys()))
+    imgt_version = parse_version(p_text) or parse_version(dna_ser_text)
+    all_keys = sorted(set(latest_map.keys()) | set(serotype_map.keys()))
     alleles_out = {}
 
     for key in all_keys:
         base = latest_map.get(key, {})
-        api = api_map.get(key, {})
+        ext = serotype_map.get(key, {})
+        locus = base.get("locus") or key.split("*", 1)[0]
 
-        qualifier = api.get("qualifier") or base.get("qualifier", "")
-        associated = api.get("associated") or base.get("associated", "")
-        broad = api.get("broad") or base.get("broad", "")
-        split = api.get("split") or base.get("split", "")
+        qualifier = ext.get("qualifier") or base.get("qualifier", "")
+        associated = ext.get("associated") or base.get("associated", "")
+        split = ext.get("split") or base.get("split", "")
+        broad = ext.get("broad") or base.get("broad", "")
 
-        # Usa solo un valore WHO esplicito (niente fallback inventato se vuoto)
-        who_val = api.get("who") if "who" in api else (who_pre_map.get(key) or "")
+        # Usa solo WHO esplicito da serotype.org (se attivo) o pre2026; non inventa differenze quando WHO è vuoto
+        who_val = ext.get("who") if "who" in ext else (who_pre_map.get(key) or "")
 
-        hats_tokens = {
-            x.strip().lower()
-            for x in re.split(r"[,\s/]+", ", ".join([associated, broad, split]))
-            if x.strip()
-        }
-        who_tokens = {
-            x.strip().lower()
-            for x in re.split(r"[,\s/]+", who_val)
-            if x.strip()
-        }
+        hats_set = canonical_antigen_set(locus, " ".join([associated, split, broad]))
+        who_set = canonical_antigen_set(locus, who_val)
 
         diff_who = ""
-        if who_val and hats_tokens and who_tokens != hats_tokens and not who_tokens.issubset(hats_tokens):
+        if who_val and who_set and hats_set and who_set != hats_set and not who_set.issubset(hats_set):
             diff_who = who_val
 
         alleles_out[key] = {
             "qualifier": qualifier,
             "associated": associated,
-            "broad": broad,
             "split": split,
+            "broad": broad,
             "who": who_val,
             "diff_with_who": diff_who,
         }
@@ -313,9 +407,10 @@ def main() -> None:
 
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source": f"IPD-IMGT/HLA (ANHIG/IMGTHLA Latest + pre2026)" + (f" + {api_source}" if api_source else ""),
+        "source": "IPD-IMGT/HLA (ANHIG/IMGTHLA Latest + pre2026)" + (f" + {serotype_source}" if serotype_source else " [WMDA derived — HATS Associated/Split require serotype.org API/bulk]"),
         "imgt_version": imgt_version,
-        "serotype_api_active": bool(api_map),
+        "serotype_api_docs": SEROTYPE_DOCS_URL,
+        "serotype_source_active": bool(serotype_map),
         "p_groups": p_groups,
         "alleles": alleles_out,
     }
@@ -324,7 +419,7 @@ def main() -> None:
     with open("data/hats_2field.json", "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Salvato data/hats_2field.json | IMGT v{imgt_version} | API: {bool(api_map)} | P-groups: {len(p_groups)}")
+    print(f"Salvato data/hats_2field.json | IMGT v{imgt_version} | serotype_active={bool(serotype_map)} | P-groups={len(p_groups)}")
 
 
 if __name__ == "__main__":
