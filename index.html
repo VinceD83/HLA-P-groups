@@ -117,14 +117,14 @@
       <div>Release: <strong id="statVer">-</strong></div>
     </div>
     <div class="table-wrap">
-      <p class="table-note">La tabella mostra il corrispondente sierologico specifico (split). Per impostazione predefinita sono elencati solo i P-group; seleziona “Mostra alleli senza P-group” per includere anche gli alleli non raggruppati. Le qualifiche possono variare tra alleli dello stesso P-group: i dettagli specificano a quali alleli si riferiscono. HATS significa “HLA Allele To Serotype”; WHO è l’Organizzazione Mondiale della Sanità e WMDA l’Associazione Mondiale dei Donatori di Midollo.</p>
+      <p class="table-note">La tabella mostra il corrispondente sierologico: lo split se disponibile, altrimenti il broad. Per impostazione predefinita sono elencati solo i P-group; seleziona “Mostra alleli senza P-group” per includere anche gli alleli non raggruppati. Le qualifiche possono variare tra alleli dello stesso P-group: i dettagli specificano a quali alleli si riferiscono. HATS significa “HLA Allele To Serotype”; WHO è l’Organizzazione Mondiale della Sanità e WMDA l’Associazione Mondiale dei Donatori di Midollo.</p>
       <div class="table-scroll">
         <table>
           <thead>
             <tr>
               <th>P group</th>
               <th>Elenco alleli</th>
-              <th title="Specificità sierologica specifica (split), non gruppo broad">Corrispondente sierologico</th>
+              <th title="Sierotipo split se disponibile; altrimenti broad">Corrispondente sierologico</th>
               <th>Dettagli assegnazione</th>
               <th>Differenze rispetto a WHO/WMDA</th>
             </tr>
@@ -224,7 +224,7 @@
       for (const g of (data.p_groups || [])) {
         if (!TARGET_LOCI.has(g.locus)) continue;
         const alleles = (g.alleles || []).slice().sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
-        const quals = new Map(), whoQuals = new Map(), assoc = new Set(), split = new Set(), diffs = [];
+        const quals = new Map(), whoQuals = new Map(), assoc = new Set(), split = new Set(), broad = new Set(), diffs = [];
         for (const a of alleles) {
           const entry = allelesMap[g.locus + a];
           if (!entry) continue;
@@ -233,6 +233,7 @@
           addAssignments(whoQuals, entry.who_qualifier, a);
           addValues(assoc, entry.associated);
           addValues(split, entry.split);
+          addValues(broad, entry.broad);
           if (entry.diff_with_who) diffs.push({ allele: a, who: entry.diff_with_who });
         }
         rows.push({
@@ -241,7 +242,7 @@
           whoQualifierAssignments: Array.from(whoQuals.values()),
           associated: assoc.size ? Array.from(assoc).join(", ") : "—",
           split: split.size ? Array.from(split).join(", ") : "—",
-          serology: split.size ? Array.from(split).join(", ") : "—",
+          serology: (split.size ? Array.from(split) : Array.from(broad)).join(", ") || "—",
           diffs: diffs, hasDiff: diffs.length > 0
         });
       }
@@ -256,7 +257,7 @@
           whoQualifierAssignments: entry.who_qualifier ? [{ value: entry.who_qualifier, alleles: [allele] }] : [],
           associated: entry.associated || "—",
           split: entry.split || "—",
-          serology: entry.split || "—",
+          serology: entry.split || entry.broad || "—",
           diffs: entry.diff_with_who ? [{ allele: allele, who: entry.diff_with_who }] : [],
           hasDiff: Boolean(entry.diff_with_who)
         });
