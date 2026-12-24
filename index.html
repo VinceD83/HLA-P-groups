@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HLA Two-Field P-Groups — HATS & WHO Comparison</title>
+  <title>HLA Two-Field P-Groups — HATS & WHO</title>
   <style>
     :root {
       --primary: #1a4b84;
@@ -13,11 +13,11 @@
       --text: #212529;
       --muted: #6c757d;
       --border: #dee2e6;
-      --warn-bg: #fff3cd;
+      --warn-bg: #fff8e1;
       --warn-text: #856404;
-      --warn-border: #ffeeba;
-      --ok-bg: #d4edda;
-      --ok-text: #155724;
+      --warn-border: #f3d27a;
+      --ok-bg: #eef7f0;
+      --ok-text: #1e6b38;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
@@ -47,17 +47,19 @@
     .table-scroll { overflow-x: auto; max-height: 70vh; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     thead th { position: sticky; top: 0; z-index: 2; background: #e9ecef; color: #343a40; font-weight: 600; text-align: left; padding: 9px 10px; border-bottom: 2px solid #ced4da; white-space: nowrap; }
-    tbody td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tbody td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
     tbody tr:nth-child(even) { background: #fcfcfd; }
-    tbody tr.has-diff { background: #fff9e6; }
+    tbody tr.has-diff { background: #fffdf5; }
     .pcode { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 700; color: var(--primary); white-space: nowrap; }
     .alleles-list { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8rem; max-width: 340px; word-break: break-word; }
-    .badge { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
-    .badge-ok { background: var(--ok-bg); color: var(--ok-text); }
-    .badge-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
-    .diff-item { font-size: 0.78rem; color: #78350f; margin-bottom: 2px; }
+    .pill-ok { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: var(--ok-bg); color: var(--ok-text); }
+    .diff-summary { display: inline-flex; align-items: center; gap: 6px; font-size: 0.76rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 999px; padding: 2px 8px; cursor: pointer; }
+    .diff-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .diff-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.73rem; background: #fff; border: 1px solid var(--warn-border); border-radius: 4px; padding: 2px 6px; color: #4a3500; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .diff-chip strong { color: var(--primary); }
+    .diff-chips.collapsed { display: none; }
     .pagination { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f8f9fa; border-top: 1px solid var(--border); font-size: 0.83rem; }
-    @media print { header, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } }
+    @media print { header, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } .diff-chips.collapsed { display: flex; } }
   </style>
 </head>
 <body>
@@ -65,7 +67,7 @@
     <div class="wrap">
       <div>
         <h1>HLA Two-Field P-Groups — HATS &amp; WHO</h1>
-        <p>Fonte automatica IPD-IMGT/HLA (EBI / ANHIG IMGTHLA Latest + pre2026)</p>
+        <p>Sync automatico IPD-IMGT/HLA (Latest + pre2026) con supporto opzionale serotype.org GraphQL API</p>
       </div>
       <div class="status-badge">
         <span class="dot" id="statusDot"></span>
@@ -78,7 +80,7 @@
       <div class="controls-row">
         <div class="field">
           <label class="field-label" for="searchInput">Ricerca (P group, allele, HATS, WHO)</label>
-          <input type="text" id="searchInput" placeholder="es. DQB1*03:01P, *03:09, DQ7, FULL..." />
+          <input type="text" id="searchInput" placeholder="es. DQB1*03:01P, *03:09, DQ7, Full..." />
         </div>
         <div class="field">
           <label class="field-label" for="locusSelect">Locus</label>
@@ -99,6 +101,7 @@
       <div class="toolbar">
         <label class="check-diff"><input type="checkbox" id="onlyDiff" /><span>Solo P group con differenze vs WHO</span></label>
         <div class="btn-group">
+          <button id="btnToggleAllDiff">Espandi/Comprimi differenze</button>
           <button id="btnReload">↻ Aggiorna</button>
           <button id="btnCSV">CSV</button>
           <button id="btnTXT">TXT</button>
@@ -147,6 +150,7 @@
     let allRows = [];
     let filteredRows = [];
     let currentPage = 1;
+    let expandAllDiffs = false;
 
     function parsePGroupNums(pgroup) {
       const clean = (pgroup.split("*")[1] || "").replace(/[A-Za-z]+$/, "");
@@ -183,7 +187,7 @@
           if (entry.associated) assoc.add(entry.associated);
           if (entry.broad) broad.add(entry.broad);
           if (entry.split) split.add(entry.split);
-          if (entry.diff_with_who) diffs.push(a + ": " + entry.diff_with_who);
+          if (entry.diff_with_who) diffs.push({ allele: a, who: entry.diff_with_who });
         }
 
         rows.push({
@@ -219,13 +223,13 @@
         const key = locus + "*" + toTwoField(p[1]);
         const who = p[2] || p[5] || p[4] || p[3] || "";
         const hats = (p[6] && p[6] !== "-") ? p[6] : who;
-        const qual = (p[7] && p[7] !== "-") ? p[7] : (p[2] ? "FULL" : "WHO");
+        const qual = (p[7] && p[7] !== "-") ? p[7] : (p[2] ? "Full" : "WHO");
         allelesMap[key] = {
           qualifier: qual || "—",
           associated: "",
           broad: hats || "",
           split: "",
-          diff_with_who: (who && hats && who !== hats) ? "WHO: " + who : ""
+          diff_with_who: (who && hats && who !== hats) ? who : ""
         };
       }
       const p_groups = [];
@@ -249,7 +253,8 @@
         const data = await res.json();
         buildRowsFromData(data);
         document.getElementById("statVer").textContent = data.imgt_version || "Latest";
-        document.getElementById("statusText").textContent = "IMGT/HLA v" + (data.imgt_version || "Latest");
+        const mode = data.serotype_api_active ? "IMGT + serotype.org API" : "IMGT/HLA v" + (data.imgt_version || "Latest");
+        document.getElementById("statusText").textContent = mode;
       } catch (e) {
         const data = await loadFallbackIMGT();
         buildRowsFromData(data);
@@ -266,7 +271,8 @@
         if (loc !== "ALL" && r.locus !== loc) return false;
         if (onlyDiff && !r.hasDiff) return false;
         if (!q) return true;
-        return [r.pgroup, r.alleles.join(" "), r.qualifier, r.associated, r.broad, r.split, r.diffs.join(" ")].join(" ").toLowerCase().includes(q);
+        const diffText = r.diffs.map(function(d) { return d.allele + " " + d.who; }).join(" ");
+        return [r.pgroup, r.alleles.join(" "), r.qualifier, r.associated, r.broad, r.split, diffText].join(" ").toLowerCase().includes(q);
       });
       currentPage = 1;
       renderTable();
@@ -288,10 +294,18 @@
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:#6c757d;">Nessun risultato.</td></tr>';
         return;
       }
-      tbody.innerHTML = pageRows.map(function(r) {
-        const diffHtml = r.hasDiff
-          ? '<span class="badge badge-warn">Differenze</span>' + r.diffs.map(function(d) { return '<div class="diff-item">' + d + '</div>'; }).join("")
-          : '<span class="badge badge-ok">Nessuna</span>';
+      tbody.innerHTML = pageRows.map(function(r, idx) {
+        let diffHtml = '<span class="pill-ok">Nessuna</span>';
+        if (r.hasDiff) {
+          const collapsedClass = expandAllDiffs ? "" : " collapsed";
+          const chips = r.diffs.map(function(d) {
+            return '<span class="diff-chip"><strong>' + d.allele + '</strong> WHO ' + d.who + '</span>';
+          }).join("");
+          diffHtml = '<button type="button" class="diff-summary" data-target="diff-' + idx + '">'
+            + r.diffs.length + (r.diffs.length === 1 ? " allele" : " alleli")
+            + '</button>'
+            + '<div class="diff-chips' + collapsedClass + '" id="diff-' + idx + '">' + chips + '</div>';
+        }
         return '<tr class="' + (r.hasDiff ? "has-diff" : "") + '">'
           + '<td class="pcode">' + r.pgroup + '</td>'
           + '<td class="alleles-list">' + r.alleles.join(", ") + '</td>'
@@ -302,6 +316,13 @@
           + '<td>' + diffHtml + '</td>'
           + '</tr>';
       }).join("");
+
+      tbody.querySelectorAll(".diff-summary").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          const el = document.getElementById(btn.getAttribute("data-target"));
+          if (el) el.classList.toggle("collapsed");
+        });
+      });
     }
 
     function downloadFile(content, name, mime) {
@@ -311,17 +332,23 @@
       a.click();
     }
 
+    document.getElementById("btnToggleAllDiff").addEventListener("click", function() {
+      expandAllDiffs = !expandAllDiffs;
+      renderTable();
+    });
     document.getElementById("btnCSV").addEventListener("click", function() {
       const lines = [["P group","allele list","Qualifier","HATS Associated","HATS Broad","HATS Split","difference with WHO"].join(";")];
       for (const r of filteredRows) {
-        lines.push([r.pgroup, '"' + r.alleles.join(", ") + '"', '"' + r.qualifier + '"', '"' + r.associated + '"', '"' + r.broad + '"', '"' + r.split + '"', '"' + r.diffs.join(" | ") + '"'].join(";"));
+        const dText = r.diffs.map(function(d) { return d.allele + ": WHO " + d.who; }).join(" | ");
+        lines.push([r.pgroup, '"' + r.alleles.join(", ") + '"', '"' + r.qualifier + '"', '"' + r.associated + '"', '"' + r.broad + '"', '"' + r.split + '"', '"' + dText + '"'].join(";"));
       }
       downloadFile(lines.join("\n"), "hla_p_groups_hats_who.csv", "text/csv;charset=utf-8;");
     });
     document.getElementById("btnTXT").addEventListener("click", function() {
       const lines = ["# P group;allele list;Qualifier;HATS Associated;HATS Broad;HATS Split;difference with WHO"];
       for (const r of filteredRows) {
-        lines.push([r.pgroup, r.alleles.join("/"), r.qualifier, r.associated, r.broad, r.split, r.diffs.join(" | ")].join(";"));
+        const dText = r.diffs.map(function(d) { return d.allele + ": WHO " + d.who; }).join(" | ");
+        lines.push([r.pgroup, r.alleles.join("/"), r.qualifier, r.associated, r.broad, r.split, dText].join(";"));
       }
       downloadFile(lines.join("\n"), "hla_p_groups_hats_who.txt", "text/plain;charset=utf-8;");
     });
