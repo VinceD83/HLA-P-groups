@@ -2,8 +2,8 @@ name: Sync HLA P-Groups & HATS Data
 
 on:
   schedule:
-    - cron: "0 6 1 * *"   # Ogni 1° del mese alle 06:00 UTC
-  workflow_dispatch:          # Permette avvio manuale da GitHub Actions
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,6 +21,8 @@ jobs:
           python-version: "3.12"
 
       - name: Build normalized 2-field HATS dataset
+        env:
+          SEROTYPE_API_KEY: ${{ secrets.SEROTYPE_API_KEY }}
         run: python scripts/build_hats_2field.py
 
       - name: Commit and push updated data
