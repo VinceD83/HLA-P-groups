@@ -56,6 +56,9 @@
     .hats-details-content p { margin: 0 0 8px; }
     .hats-details-content p:last-child { margin-bottom: 0; }
     .hats-details-content strong { display: block; }
+    .assignment-list { margin: 4px 0; padding-left: 18px; }
+    .assignment-list li { margin: 4px 0; }
+    .assignment-alleles { color: var(--muted); font-size: 0.8rem; }
     .table-note { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 0.82rem; border-bottom: 1px solid var(--border); line-height: 1.45; }
     .pagination { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f8f9fa; border-top: 1px solid var(--border); font-size: 0.83rem; }
     @media print { header, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } .diff-chips.collapsed { display: flex; } .hats-details:not([open]) > .hats-details-content { display: block; } .hats-details summary { display: none; } }
@@ -98,7 +101,7 @@
         </div>
       </div>
       <div class="toolbar">
-        <label class="check-diff"><input type="checkbox" id="onlyDiff" /><span>Solo P group con differenze vs WHO</span></label>
+        <label class="check-diff"><input type="checkbox" id="onlyDiff" /><span>Solo righe con differenze vs WHO/WMDA</span></label>
         <div class="btn-group">
           <button id="btnToggleAllDiff">Espandi/Comprimi differenze</button>
           <button id="btnReload">↻ Aggiorna</button>
@@ -109,12 +112,12 @@
       </div>
     </div>
     <div class="stats">
-      <div>Righe: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
-      <div>Con differenze WHO: <strong id="statDiff">0</strong></div>
+      <div>Risultati: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
+      <div>Con differenze WHO/WMDA: <strong id="statDiff">0</strong></div>
       <div>Release: <strong id="statVer">-</strong></div>
     </div>
     <div class="table-wrap">
-      <p class="table-note">La tabella mostra il sierotipo ampio. Apri “Dettagli” per le qualifiche e le specificità sierologiche. HATS significa “HLA Allele To Serotype”; WHO è l’Organizzazione Mondiale della Sanità e WMDA l’Associazione Mondiale dei Donatori di Midollo.</p>
+      <p class="table-note">La tabella mostra il sierotipo ampio. Apri “Dettagli” per le qualifiche e le specificità sierologiche. Gli alleli senza P-group ufficiale sono elencati singolarmente e lasciano vuota la colonna P group. Le qualifiche possono variare tra alleli dello stesso P-group: i dettagli specificano a quali alleli si riferiscono. HATS significa “HLA Allele To Serotype”; WHO è l’Organizzazione Mondiale della Sanità e WMDA l’Associazione Mondiale dei Donatori di Midollo.</p>
       <div class="table-scroll">
         <table>
           <thead>
@@ -123,7 +126,7 @@
               <th>Elenco alleli</th>
               <th title="Gruppo sierologico ampio assegnato da HATS">Sierotipo ampio</th>
               <th>Dettagli assegnazione</th>
-              <th>Differenze rispetto a WHO/OMS</th>
+              <th>Differenze rispetto a WHO/WMDA</th>
             </tr>
           </thead>
           <tbody id="tableBody">
@@ -169,6 +172,33 @@
       String(value || "").split(",").map(function(item) { return item.trim(); }).filter(Boolean).forEach(function(item) { set.add(item); });
     }
 
+    function addAssignments(map, value, allele) {
+      String(value || "").split(",").map(function(item) { return item.trim(); }).filter(Boolean).forEach(function(item) {
+        if (!map.has(item)) map.set(item, { value: item, alleles: [] });
+        map.get(item).alleles.push(allele);
+      });
+    }
+
+    function assignmentSearchText(assignments) {
+      return assignments.map(function(item) { return item.value + " " + item.alleles.join(" "); }).join(" ");
+    }
+
+    function assignmentExportText(assignments, descriptions) {
+      return assignments.map(function(item) {
+        const description = descriptions[item.value] || item.value;
+        return description + " (alleli: " + item.alleles.join(", ") + ")";
+      }).join(" | ");
+    }
+
+    function renderAssignments(title, assignments, descriptions) {
+      const items = assignments.map(function(item) {
+        const description = descriptions[item.value] || item.value + " — qualifica riportata dalla fonte.";
+        const alleleList = item.alleles.map(escapeHtml).join(", ");
+        return '<li>' + escapeHtml(description) + ' <details><summary>' + item.alleles.length + (item.alleles.length === 1 ? ' allele' : ' alleli') + '</summary><span class="assignment-alleles">' + alleleList + '</span></details></li>';
+      }).join("");
+      return '<div><strong>' + escapeHtml(title) + '</strong><ul class="assignment-list">' + items + '</ul></div>';
+    }
+
     function parsePGroupNums(pgroup) {
       const clean = (pgroup.split("*")[1] || "").replace(/[A-Za-z]+$/, "");
       const p = clean.split(":");
@@ -178,37 +208,58 @@
     function compareRows(a, b) {
       const la = LOCUS_ORDER.indexOf(a.locus), lb = LOCUS_ORDER.indexOf(b.locus);
       if (la !== lb) return la - lb;
-      const na = parsePGroupNums(a.pgroup), nb = parsePGroupNums(b.pgroup);
+      const na = parsePGroupNums(a.pgroup || a.locus + a.alleles[0]);
+      const nb = parsePGroupNums(b.pgroup || b.locus + b.alleles[0]);
       if (na[0] !== nb[0]) return na[0] - nb[0];
       if (na[1] !== nb[1]) return na[1] - nb[1];
-      return a.pgroup.localeCompare(b.pgroup, undefined, { numeric: true });
+      const keyA = a.pgroup || a.locus + a.alleles[0];
+      const keyB = b.pgroup || b.locus + b.alleles[0];
+      return keyA.localeCompare(keyB, undefined, { numeric: true });
     }
 
     function buildRowsFromData(data) {
       const allelesMap = data.alleles || {};
       const rows = [];
+      const groupedAlleles = new Set();
       for (const g of (data.p_groups || [])) {
         if (!TARGET_LOCI.has(g.locus)) continue;
         const alleles = (g.alleles || []).slice().sort(function(a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
-        const quals = new Set(), whoQuals = new Set(), assoc = new Set(), split = new Set(), broad = new Set(), diffs = [];
+        const quals = new Map(), whoQuals = new Map(), assoc = new Set(), split = new Set(), broad = new Set(), diffs = [];
         for (const a of alleles) {
           const entry = allelesMap[g.locus + a];
           if (!entry) continue;
-          addValues(quals, entry.qualifier);
-          addValues(whoQuals, entry.who_qualifier);
+          groupedAlleles.add(g.locus + a);
+          addAssignments(quals, entry.qualifier, a);
+          addAssignments(whoQuals, entry.who_qualifier, a);
           addValues(assoc, entry.associated);
           addValues(split, entry.split);
           addValues(broad, entry.broad);
           if (entry.diff_with_who) diffs.push({ allele: a, who: entry.diff_with_who });
         }
         rows.push({
-          locus: g.locus, pgroup: g.pgroup, alleles: alleles,
-          qualifier: quals.size ? Array.from(quals).join(", ") : "—",
-          whoQualifier: whoQuals.size ? Array.from(whoQuals).join(", ") : "—",
+          locus: g.locus, pgroup: g.pgroup, alleles: alleles, isPGroup: true,
+          qualifierAssignments: Array.from(quals.values()),
+          whoQualifierAssignments: Array.from(whoQuals.values()),
           associated: assoc.size ? Array.from(assoc).join(", ") : "—",
           split: split.size ? Array.from(split).join(", ") : "—",
           broad: broad.size ? Array.from(broad).join(", ") : "—",
           diffs: diffs, hasDiff: diffs.length > 0
+        });
+      }
+      for (const [key, entry] of Object.entries(allelesMap)) {
+        const match = /^([A-Z0-9]+)\*(.+)$/.exec(key);
+        if (!match || !TARGET_LOCI.has(match[1]) || groupedAlleles.has(key)) continue;
+        const locus = match[1];
+        const allele = key;
+        rows.push({
+          locus: locus, pgroup: "", alleles: [allele], isPGroup: false,
+          qualifierAssignments: entry.qualifier ? [{ value: entry.qualifier, alleles: [allele] }] : [],
+          whoQualifierAssignments: entry.who_qualifier ? [{ value: entry.who_qualifier, alleles: [allele] }] : [],
+          associated: entry.associated || "—",
+          split: entry.split || "—",
+          broad: entry.broad || "—",
+          diffs: entry.diff_with_who ? [{ allele: allele, who: entry.diff_with_who }] : [],
+          hasDiff: Boolean(entry.diff_with_who)
         });
       }
       rows.sort(compareRows);
@@ -243,7 +294,7 @@
         if (onlyDiff && !r.hasDiff) return false;
         if (!q) return true;
         const diffText = r.diffs.map(function(d) { return d.allele + " " + d.who; }).join(" ");
-        return [r.pgroup, r.alleles.join(" "), r.qualifier, r.whoQualifier, r.associated, r.split, r.broad, diffText].join(" ").toLowerCase().includes(q);
+        return [r.pgroup, r.alleles.join(" "), assignmentSearchText(r.qualifierAssignments), assignmentSearchText(r.whoQualifierAssignments), r.associated, r.split, r.broad, diffText].join(" ").toLowerCase().includes(q);
       });
       currentPage = 1;
       renderTable();
@@ -271,13 +322,11 @@
           diffHtml = '<button type="button" class="diff-summary" data-target="diff-' + idx + '">' + r.diffs.length + (r.diffs.length === 1 ? " allele" : " alleli") + '</button><div class="diff-chips' + collapsedClass + '" id="diff-' + idx + '">' + chips + '</div>';
         }
         const details = [];
-        if (r.qualifier !== "—") {
-          details.push('<p><strong>Stato HATS</strong>' + r.qualifier.split(", ").map(function(value) { return escapeHtml(QUALIFIER_DETAILS[value] || value + " — stato riportato dalla fonte HATS."); }).join("<br>") + '</p>');
-        }
-        if (r.whoQualifier !== "—") details.push('<p><strong>Qualifica sierologica WHO/WMDA</strong>' + r.whoQualifier.split(", ").map(function(value) { return escapeHtml(WHO_QUALIFIER_DETAILS[value] || value + " — qualifica riportata dalla nomenclatura WMDA."); }).join("<br>") + '</p>');
+        if (r.qualifierAssignments.length) details.push(renderAssignments("Stato HATS per allele", r.qualifierAssignments, QUALIFIER_DETAILS));
+        if (r.whoQualifierAssignments.length) details.push(renderAssignments("Qualifica sierologica WHO/WMDA per allele", r.whoQualifierAssignments, WHO_QUALIFIER_DETAILS));
         if (r.associated !== "—") details.push('<p><strong>Antigene associato</strong>' + escapeHtml(r.associated) + '<br>Antigene specificamente associato all’allele nella tabella HATS.</p>');
         if (r.split !== "—") details.push('<p><strong>Sierotipo specifico (split)</strong>' + escapeHtml(r.split) + '<br>Specificità sierologica più ristretta rispetto al gruppo broad.</p>');
-        if (!details.length) details.push('<p>La fonte HATS non riporta ulteriori dettagli per questo gruppo.</p>');
+        if (!details.length) details.push('<p>La fonte HATS non riporta ulteriori dettagli per questo allele o gruppo.</p>');
         const detailsHtml = '<details class="hats-details"><summary>Apri dettagli</summary><div class="hats-details-content">' + details.join("") + '</div></details>';
         return '<tr class="' + (r.hasDiff ? "has-diff" : "") + '"><td class="pcode">' + escapeHtml(r.pgroup) + '</td><td class="alleles-list">' + escapeHtml(r.alleles.join(", ")) + '</td><td>' + escapeHtml(r.broad) + '</td><td>' + detailsHtml + '</td><td>' + diffHtml + '</td></tr>';
       }).join("");
@@ -302,8 +351,8 @@
 
     function detailText(row) {
       const parts = [];
-      if (row.qualifier !== "—") parts.push("Stato HATS: " + row.qualifier.split(", ").map(function(value) { return QUALIFIER_DETAILS[value] || value; }).join(" | "));
-      if (row.whoQualifier !== "—") parts.push("Qualifica WHO/WMDA: " + row.whoQualifier.split(", ").map(function(value) { return WHO_QUALIFIER_DETAILS[value] || value; }).join(" | "));
+      if (row.qualifierAssignments.length) parts.push("Stato HATS: " + assignmentExportText(row.qualifierAssignments, QUALIFIER_DETAILS));
+      if (row.whoQualifierAssignments.length) parts.push("Qualifica WHO/WMDA: " + assignmentExportText(row.whoQualifierAssignments, WHO_QUALIFIER_DETAILS));
       if (row.associated !== "—") parts.push("Antigene associato: " + row.associated);
       if (row.split !== "—") parts.push("Sierotipo specifico (split): " + row.split);
       return parts.join(" | ") || "Nessun dettaglio aggiuntivo";
@@ -311,7 +360,7 @@
 
     document.getElementById("btnToggleAllDiff").addEventListener("click", function() { expandAllDiffs = !expandAllDiffs; renderTable(); });
     document.getElementById("btnCSV").addEventListener("click", function() {
-      const lines = [["P group","Elenco alleli","Sierotipo ampio","Dettagli assegnazione","Differenze rispetto a WHO/OMS"].join(";")];
+      const lines = [["P group","Elenco alleli","Sierotipo ampio","Dettagli assegnazione","Differenze rispetto a WHO/WMDA"].join(";")];
       for (const r of filteredRows) {
         const dText = r.diffs.map(function(d) { return d.allele + ": WHO " + d.who; }).join(" | ");
         lines.push([r.pgroup, r.alleles.join(", "), r.broad, detailText(r), dText].map(csvCell).join(";"));
@@ -319,7 +368,7 @@
       downloadFile(lines.join("\n"), "hla_p_groups_hats_who.csv", "text/csv;charset=utf-8;");
     });
     document.getElementById("btnTXT").addEventListener("click", function() {
-      const lines = ["# P group;Elenco alleli;Sierotipo ampio;Dettagli assegnazione;Differenze rispetto a WHO/OMS"];
+      const lines = ["# P group;Elenco alleli;Sierotipo ampio;Dettagli assegnazione;Differenze rispetto a WHO/WMDA"];
       for (const r of filteredRows) {
         const dText = r.diffs.map(function(d) { return d.allele + ": WHO " + d.who; }).join(" | ");
         lines.push([r.pgroup, r.alleles.join("/"), r.broad, detailText(r), dText].join(";"));
