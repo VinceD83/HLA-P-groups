@@ -6,8 +6,7 @@ from datetime import datetime, timezone
 
 IMGTHLA_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/"
 PRE2026_BASE = "https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest/wmda/pre2026/"
-HATS_API_TREE = "https://api.github.com/repos/kosoegawa/HATS/git/trees/main?recursive=1"
-HATS_RAW_BASE = "https://raw.githubusercontent.com/kosoegawa/HATS/main/"
+SEROTYPE_GRAPHQL_URL = "https://www.serotype.org/api/graphql"
 
 TARGET_LOCI = {"A", "B", "C", "DRB1", "DRB3", "DRB4", "DRB5", "DQA1", "DQB1", "DPA1", "DPB1"}
 
@@ -54,11 +53,18 @@ def parse_rel_ser_ser(text: str) -> tuple[dict, dict]:
     return split_to_broad, assoc_to_parent
 
 
-def format_ser(locus: str, val: str) -> str:
-    val = val.strip()
-    if not val or val in {"-", "—", "0", "?", "NA", "N/A"}:
+def clean_token(val: str) -> str:
+    v = (val or "").strip()
+    if not v or v.lower() in {"-", "—", "0", "?", "na", "n/a", "none", "null"}:
         return ""
-    if val == "Blank":
+    return v
+
+
+def format_ser(locus: str, val: str) -> str:
+    v = clean_token(val)
+    if not v:
+        return ""
+    if v.lower() == "blank":
         return "Blank"
     prefix = (
         "DR" if locus.startswith("DRB")
@@ -67,102 +73,72 @@ def format_ser(locus: str, val: str) -> str:
         else "Cw" if locus == "C"
         else locus
     )
-    if val.upper().startswith(prefix.upper()) or val.upper().startswith(locus.upper()):
-        return val
-    return f"{prefix}{val}"
+    if v.upper().startswith(prefix.upper()) or v.upper().startswith(locus.upper()):
+        return v
+    return f"{prefix}{v}"
 
 
-def load_hats_override_map(split_to_broad: dict, assoc_to_parent: dict) -> tuple[dict, list[str]]:
+def fetch_serotype_org_api(api_key: str) -> tuple[dict, str]:
     """
-    Recupera le tabelle a 2 campi dal repository kosoegawa/HATS (priorità a TWOPRACTICAL / COMBINED).
+    Opzionale: se SEROTYPE_API_KEY è configurato nei Secret di GitHub Actions,
+    interroga l'API GraphQL di serotype.org per ottenere i dati HATS completi.
     """
-    hats_map = {}
-    loaded_files = []
+    if not api_key:
+        return {}, ""
+    query = {
+        "query": """
+        query TwoFieldAlleles($loci: [String!]) {
+          alleles(loci: $loci, resolution: "two_field") {
+            allele
+            qualifier
+            hatsAssociated
+            hatsBroad
+            hatsSplit
+            who
+          }
+        }
+        """,
+        "variables": {"loci": sorted(TARGET_LOCI)},
+    }
+    body = json.dumps(query).encode("utf-8")
+    req = urllib.request.Request(
+        SEROTYPE_GRAPHQL_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "User-Agent": "hla-hats-sync-action",
+        },
+        method="POST",
+    )
     try:
-        tree = json.loads(fetch_text(HATS_API_TREE))
-        all_candidates = [
-            item["path"]
-            for item in tree.get("tree", [])
-            if item.get("type") == "blob"
-            and re.search(r"\.(tsv|csv|txt)$", item.get("path", ""), re.I)
-            and re.search(r"(TWOPRACTICAL|COMBINED|hats|serotype|two_field|2field|table|assign)", item.get("path", ""), re.I)
-        ]
-        # Ordina dando priorità ai file TWOPRACTICAL / COMBINED
-        all_candidates.sort(
-            key=lambda p: (0 if re.search(r"(TWOPRACTICAL|COMBINED)", p, re.I) else 1, p)
-        )
-
-        for path in all_candidates[:30]:
-            try:
-                text = fetch_text(HATS_RAW_BASE + path)
-                lines = [l for l in text.splitlines() if l.strip()]
-                if len(lines) < 2:
-                    continue
-                delim = "\t" if "\t" in lines[0] else (";" if ";" in lines[0] else ",")
-                headers = [h.strip().strip('"').lower() for h in lines[0].split(delim)]
-                i_all = next((i for i, h in enumerate(headers) if "allele" in h or "protein" in h), -1)
-                if i_all < 0:
-                    continue
-                i_broad = next((i for i, h in enumerate(headers) if "broad" in h), -1)
-                i_split = next((i for i, h in enumerate(headers) if "split" in h), -1)
-                i_assoc = next((i for i, h in enumerate(headers) if "assoc" in h), -1)
-                i_qual = next((i for i, h in enumerate(headers) if "qual" in h), -1)
-
-                added = 0
-                for line in lines[1:]:
-                    cols = [c.strip().strip('"') for c in line.split(delim)]
-                    if i_all >= len(cols) or "*" not in cols[i_all]:
-                        continue
-                    locus, rest = re.sub(r"^HLA-", "", cols[i_all]).split("*", 1)
-                    locus = normalize_locus(locus)
-                    if locus not in TARGET_LOCI:
-                        continue
-                    key = f"{locus}*{to_two_field(rest)}"
-
-                    raw_b = cols[i_broad] if 0 <= i_broad < len(cols) else ""
-                    raw_s = cols[i_split] if 0 <= i_split < len(cols) else ""
-                    raw_a = cols[i_assoc] if 0 <= i_assoc < len(cols) else ""
-                    raw_q = cols[i_qual] if 0 <= i_qual < len(cols) else ""
-
-                    b_fmt = ", ".join(filter(None, [format_ser(locus, t) for t in re.split(r"[/,\s]+", raw_b)]))
-                    s_fmt = ", ".join(filter(None, [format_ser(locus, t) for t in re.split(r"[/,\s]+", raw_s)]))
-                    a_fmt = ", ".join(filter(None, [format_ser(locus, t) for t in re.split(r"[/,\s]+", raw_a)]))
-                    q_val = "" if raw_q in {"", "-", "—", "NA", "N/A"} else raw_q.strip()
-
-                    # Se presente uno split ma broad vuoto, risali al broad tramite rel_ser_ser
-                    if s_fmt and not b_fmt:
-                        inferred_broads = []
-                        for sp in [x.strip() for x in s_fmt.split(",") if x.strip()]:
-                            raw_tok = re.sub(r"^(DR|DQ|DP|Cw|A|B|C)", "", sp, count=1)
-                            b_raw = split_to_broad.get(f"{locus}:{raw_tok}") or split_to_broad.get(f"{locus}:{sp}") or ""
-                            bf = format_ser(locus, b_raw)
-                            if bf and bf not in inferred_broads:
-                                inferred_broads.append(bf)
-                        b_fmt = ", ".join(inferred_broads)
-
-                    if any([b_fmt, s_fmt, a_fmt, q_val]):
-                        hats_map[key] = {
-                            "broad": b_fmt,
-                            "split": s_fmt,
-                            "associated": a_fmt,
-                            "qualifier": q_val,
-                        }
-                        added += 1
-
-                if added > 0:
-                    loaded_files.append(f"{path} ({added})")
-            except Exception:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        items = (payload.get("data") or {}).get("alleles") or []
+        out = {}
+        for row in items:
+            raw_allele = re.sub(r"^HLA-", "", (row.get("allele") or "")).strip()
+            if "*" not in raw_allele:
                 continue
+            locus, rest = raw_allele.split("*", 1)
+            locus = normalize_locus(locus)
+            if locus not in TARGET_LOCI:
+                continue
+            key = f"{locus}*{to_two_field(rest)}"
+            out[key] = {
+                "qualifier": clean_token(row.get("qualifier")),
+                "associated": clean_token(row.get("hatsAssociated")),
+                "broad": clean_token(row.get("hatsBroad")),
+                "split": clean_token(row.get("hatsSplit")),
+                "who": clean_token(row.get("who")),
+            }
+        return out, "serotype.org GraphQL API"
     except Exception as exc:
-        print(f"Avviso HATS override: {exc}")
-    return hats_map, loaded_files
+        print(f"Avviso serotype.org API: {exc}")
+        return {}, ""
 
 
-def parse_rel_dna_ser_latest(text: str, split_to_broad: dict, assoc_to_parent: dict) -> dict:
-    """
-    Legge il rel_dna_ser.txt aggiornato (post-2026) da ANHIG/IMGTHLA.
-    Supporta sia il formato classico a 6 colonne sia le colonne HATS aggiuntive.
-    """
+def parse_rel_dna_ser_2026(text: str, split_to_broad: dict, assoc_to_parent: dict) -> dict:
     result = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
@@ -175,32 +151,30 @@ def parse_rel_dna_ser_latest(text: str, split_to_broad: dict, assoc_to_parent: d
             continue
         key = f"{locus}*{to_two_field(parts[1])}"
 
-        unamb = parts[2]
-        poss = parts[3]
-        assumed = parts[4]
-        expert = parts[5]
-        hats_raw = parts[6] if len(parts) > 6 else ""
-        qual_raw = parts[7] if len(parts) > 7 else ""
+        unamb = clean_token(parts[2])
+        poss = clean_token(parts[3])
+        assumed = clean_token(parts[4])
+        expert = clean_token(parts[5])
+        hats_raw = clean_token(parts[6]) if len(parts) > 6 else ""
+        qual_raw = clean_token(parts[7]) if len(parts) > 7 else ""
 
-        # Determina Qualifier (PRIORITÀ HATS -> IMGT)
-        if qual_raw and qual_raw not in {"-", "—"}:
+        if qual_raw:
             qualifier = qual_raw
-        elif hats_raw and hats_raw not in {"-", "—", "0", "?"}:
-            qualifier = "FULL" if unamb else "HATS"
-        elif unamb and unamb not in {"0", "?"}:
-            qualifier = "FULL"
+        elif hats_raw:
+            qualifier = "Full" if unamb else "HATS"
+        elif unamb:
+            qualifier = "Full"
         elif expert:
-            qualifier = "EXPERT"
+            qualifier = "Expert"
         elif assumed:
-            qualifier = "ASSUMED"
+            qualifier = "Assumed"
         elif poss:
-            qualifier = "POSSIBLE"
+            qualifier = "Possible"
         else:
             qualifier = ""
 
-        # Estrae token HATS se presenti, altrimenti usa la migliore assegnazione disponibile
+        source_field = hats_raw or unamb or expert or assumed or poss
         tokens = []
-        source_field = hats_raw if (hats_raw and hats_raw not in {"-", "—", "0", "?"}) else (unamb or expert or assumed or poss)
         for tok in re.split(r"[/,\s]+", source_field):
             fmt = format_ser(locus, tok)
             if fmt and fmt not in tokens:
@@ -223,7 +197,6 @@ def parse_rel_dna_ser_latest(text: str, split_to_broad: dict, assoc_to_parent: d
                 if tok not in broads:
                     broads.append(tok)
 
-        # Valore WHO di riferimento (per confronto differenze)
         who_raw = unamb or expert or assumed or poss
         who_tokens = []
         for tok in re.split(r"[/,\s]+", who_raw):
@@ -253,7 +226,7 @@ def parse_who_pre2026(text: str) -> dict:
         if locus not in TARGET_LOCI:
             continue
         key = f"{locus}*{to_two_field(parts[1])}"
-        raw = parts[2] or parts[5] or parts[4] or parts[3] or ""
+        raw = clean_token(parts[2]) or clean_token(parts[5]) or clean_token(parts[4]) or clean_token(parts[3])
         tokens = [format_ser(locus, t) for t in re.split(r"[/,\s]+", raw)]
         tokens = [t for t in tokens if t]
         if tokens:
@@ -262,19 +235,15 @@ def parse_who_pre2026(text: str) -> dict:
 
 
 def main() -> None:
+    api_key = os.environ.get("SEROTYPE_API_KEY", "").strip()
+
     p_text = fetch_text(IMGTHLA_BASE + "hla_nom_p.txt")
     ser_ser_text = fetch_text(IMGTHLA_BASE + "rel_ser_ser.txt")
     dna_ser_text = fetch_text(IMGTHLA_BASE + "rel_dna_ser.txt")
 
     split_to_broad, assoc_to_parent = parse_rel_ser_ser(ser_ser_text)
+    latest_map = parse_rel_dna_ser_2026(dna_ser_text, split_to_broad, assoc_to_parent)
 
-    # Livello 1: Override diretto dalle tabelle HATS ufficiali (kosoegawa/HATS)
-    hats_override_map, hats_files = load_hats_override_map(split_to_broad, assoc_to_parent)
-
-    # Livello 2: File rel_dna_ser.txt di ANHIG/IMGTHLA Latest
-    latest_map = parse_rel_dna_ser_latest(dna_ser_text, split_to_broad, assoc_to_parent)
-
-    # Livello 3: Riferimento storico WHO pre-2026 per il confronto delle differenze
     who_pre_map = {}
     try:
         pre_text = fetch_text(PRE2026_BASE + "rel_dna_ser.txt")
@@ -282,30 +251,38 @@ def main() -> None:
     except Exception:
         who_pre_map = {}
 
+    api_map, api_source = fetch_serotype_org_api(api_key)
     imgt_version = parse_version(p_text) or parse_version(dna_ser_text)
 
-    all_keys = sorted(set(latest_map.keys()) | set(hats_override_map.keys()))
+    all_keys = sorted(set(latest_map.keys()) | set(api_map.keys()))
     alleles_out = {}
+
     for key in all_keys:
         base = latest_map.get(key, {})
-        ov = hats_override_map.get(key, {})
+        api = api_map.get(key, {})
 
-        # Unione con priorità a kosoegawa/HATS senza sovrascrivere lo split con il broad
-        qualifier = ov.get("qualifier") or base.get("qualifier", "")
-        associated = ov.get("associated") or base.get("associated", "")
-        split = ov.get("split") or base.get("split", "")
-        broad = ov.get("broad") or base.get("broad", "")
+        qualifier = api.get("qualifier") or base.get("qualifier", "")
+        associated = api.get("associated") or base.get("associated", "")
+        broad = api.get("broad") or base.get("broad", "")
+        split = api.get("split") or base.get("split", "")
 
-        who_val = who_pre_map.get(key) or base.get("who", "")
-        hats_summary = ", ".join(
-            dict.fromkeys([x for x in [associated, broad, split] if x])
-        )
+        # Usa solo un valore WHO esplicito (niente fallback inventato se vuoto)
+        who_val = api.get("who") if "who" in api else (who_pre_map.get(key) or "")
+
+        hats_tokens = {
+            x.strip().lower()
+            for x in re.split(r"[,\s/]+", ", ".join([associated, broad, split]))
+            if x.strip()
+        }
+        who_tokens = {
+            x.strip().lower()
+            for x in re.split(r"[,\s/]+", who_val)
+            if x.strip()
+        }
+
         diff_who = ""
-        if who_val and hats_summary and who_val.lower() != hats_summary.lower():
-            hats_set = {x.strip().lower() for x in hats_summary.split(",")}
-            who_set = {x.strip().lower() for x in who_val.split(",")}
-            if not who_set.issubset(hats_set):
-                diff_who = f"WHO: {who_val}"
+        if who_val and hats_tokens and who_tokens != hats_tokens and not who_tokens.issubset(hats_tokens):
+            diff_who = who_val
 
         alleles_out[key] = {
             "qualifier": qualifier,
@@ -336,10 +313,9 @@ def main() -> None:
 
     output = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "source": "IPD-IMGT/HLA (ANHIG/IMGTHLA Latest + pre2026) + kosoegawa/HATS",
+        "source": f"IPD-IMGT/HLA (ANHIG/IMGTHLA Latest + pre2026)" + (f" + {api_source}" if api_source else ""),
         "imgt_version": imgt_version,
-        "hats_files_loaded": hats_files,
-        "hats_override_count": len(hats_override_map),
+        "serotype_api_active": bool(api_map),
         "p_groups": p_groups,
         "alleles": alleles_out,
     }
@@ -348,11 +324,7 @@ def main() -> None:
     with open("data/hats_2field.json", "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(
-        f"Salvato data/hats_2field.json | IMGT v{imgt_version} | "
-        f"P-groups: {len(p_groups)} | Alleles: {len(alleles_out)} | "
-        f"HATS override: {len(hats_override_map)}"
-    )
+    print(f"Salvato data/hats_2field.json | IMGT v{imgt_version} | API: {bool(api_map)} | P-groups: {len(p_groups)}")
 
 
 if __name__ == "__main__":
