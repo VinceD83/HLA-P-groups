@@ -18,9 +18,6 @@
       --warn-border: #f3d27a;
       --ok-bg: #eef7f0;
       --ok-text: #1e6b38;
-      --info-bg: #e7f1ff;
-      --info-text: #0c4a6e;
-      --info-border: #b6d4fe;
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
@@ -32,7 +29,6 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #28a745; }
     .dot.warn { background: #ffc107; }
     main { max-width: 1480px; margin: 18px auto; padding: 0 16px 32px; }
-    .notice { background: var(--info-bg); color: var(--info-text); border: 1px solid var(--info-border); border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.85rem; display: none; }
     .panel { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
     .controls-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
     .field { flex: 1 1 220px; }
@@ -64,7 +60,7 @@
     .diff-chip strong { color: var(--primary); }
     .diff-chips.collapsed { display: none; }
     .pagination { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f8f9fa; border-top: 1px solid var(--border); font-size: 0.83rem; }
-    @media print { header, .notice, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } .diff-chips.collapsed { display: flex; } }
+    @media print { header, .panel, .pagination { display: none !important; } body { background: #fff; } .table-wrap { border: none; } .table-scroll { max-height: none; overflow: visible; } .diff-chips.collapsed { display: flex; } }
   </style>
 </head>
 <body>
@@ -72,7 +68,7 @@
     <div class="wrap">
       <div>
         <h1>HLA Two-Field P-Groups — HATS &amp; WHO</h1>
-        <p>Sync automatico IPD-IMGT/HLA (Latest + pre2026) con supporto serotype.org API / bulk</p>
+        <p>Build automatico da kosoegawa/HATS + IPD-IMGT/HLA (11 loci)</p>
       </div>
       <div class="status-badge">
         <span class="dot" id="statusDot"></span>
@@ -81,7 +77,6 @@
     </div>
   </header>
   <main>
-    <div class="notice" id="sourceNotice"></div>
     <div class="panel">
       <div class="controls-row">
         <div class="field">
@@ -118,6 +113,7 @@
     <div class="stats">
       <div>Righe: <strong id="statShown">0</strong> / <strong id="statTotal">0</strong></div>
       <div>Con differenze WHO: <strong id="statDiff">0</strong></div>
+      <div>HATS alleli: <strong id="statHats">0</strong></div>
       <div>Release: <strong id="statVer">-</strong></div>
     </div>
     <div class="table-wrap">
@@ -209,16 +205,10 @@
         const data = await res.json();
         buildRowsFromData(data);
         document.getElementById("statVer").textContent = data.imgt_version || "Latest";
-        const active = Boolean(data.serotype_source_active);
-        document.getElementById("statusDot").className = active ? "dot" : "dot warn";
-        document.getElementById("statusText").textContent = active ? "serotype.org + IMGT" : "IMGT/HLA WMDA (senza API HATS)";
-        const notice = document.getElementById("sourceNotice");
-        if (!active) {
-          notice.style.display = "block";
-          notice.innerHTML = '<strong>Nota fonte dati:</strong> <code>HATS Associated</code> e <code>HATS Split</code> risultano vuoti finché non configuri <code>SEROTYPE_API_KEY</code> (e opzionalmente <code>SEROTYPE_BULK_URL</code>) nei Secrets di GitHub Actions. Riferimento API: <a href="' + (data.serotype_api_docs || "https://www.serotype.org/api_docs") + '" target="_blank" rel="noopener">serotype.org/api_docs</a>.';
-        } else {
-          notice.style.display = "none";
-        }
+        document.getElementById("statHats").textContent = data.hats_parsed_count || 0;
+        const hasHats = (data.hats_parsed_count || 0) > 0;
+        document.getElementById("statusDot").className = hasHats ? "dot" : "dot warn";
+        document.getElementById("statusText").textContent = hasHats ? "HATS + IMGT sync" : "IMGT fallback (0 file HATS)";
       } catch (e) {
         document.getElementById("statusDot").className = "dot warn";
         document.getElementById("statusText").textContent = "Errore caricamento JSON";
