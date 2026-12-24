@@ -1,0 +1,56 @@
+name: Sync HLA P-Groups & HATS Data
+
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone HATS and fetch IMGT inputs
+        run: |
+          set -e
+          rm -rf hats_src
+          git clone --depth 1 https://github.com/kosoegawa/HATS.git hats_src
+          mkdir -p hats_src/input
+          BASE="https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest"
+          curl -fsSL "$BASE/hla_prot.fasta" -o hats_src/input/hla_prot.fasta
+          for f in \
+            A_prot.msf B_prot.msf C_prot.msf DRB_prot.msf \
+            DPA1_prot.msf DPB1_prot.msf DQA1_prot.msf DQB1_prot.msf
+          do
+            curl -fsSL "$BASE/$f" -o "hats_src/input/$f"
+          done
+          chmod +x hats_src/run.sh hats_src/run*.pl hats_src/combine.pl
+          (cd hats_src && ./run.sh)
+
+      - name: Build HATS JSON
+        run: python scripts/build_hats_2field.py
+
+      - name: Verify generated JSON
+        run: test -s data/hats_2field.json
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/hats_2field.json
+          if git diff --staged --quiet; then
+            echo "Nessuna modifica ai dati."
+          else
+            git commit -m "chore(data): sync HATS two-field data"
+            git push
+          fi
