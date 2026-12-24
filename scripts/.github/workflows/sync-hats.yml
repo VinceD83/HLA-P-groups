@@ -1,4 +1,4 @@
-name: Sync HLA P-Groups & HATS Data
+name: Sync HLA P-Groups & HATS (from source)
 
 on:
   schedule:
@@ -9,24 +9,39 @@ permissions:
   contents: write
 
 jobs:
-  sync-data:
+  build-hats:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout app repo
         uses: actions/checkout@v4
+
+      - name: Clone kosoegawa/HATS
+        run: git clone --depth 1 https://github.com/kosoegawa/HATS.git hats_src
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Build normalized 2-field HATS dataset
-        env:
-          SEROTYPE_API_KEY: ${{ secrets.SEROTYPE_API_KEY }}
-          SEROTYPE_BULK_URL: ${{ secrets.SEROTYPE_BULK_URL }}
+      - name: Fetch IMGT/HLA protein inputs & run HATS
+        run: |
+          set -e
+          mkdir -p hats_src/input
+          BASE="https://raw.githubusercontent.com/ANHIG/IMGTHLA/Latest"
+          curl -fsSL "$BASE/hla_prot.fasta" -o hats_src/input/hla_prot.fasta || true
+          for f in A_prot.msf B_prot.msf C_prot.msf DRB_prot.msf DPA1_prot.msf DPB1_prot.msf DQA1_prot.msf DQB1_prot.msf; do
+            curl -fsSL "$BASE/$f" -o "hats_src/input/$f" || true
+          done
+          cd hats_src
+          if [ -f run.sh ]; then
+            chmod +x run.sh
+            ./run.sh || true
+          fi
+
+      - name: Build data/hats_2field.json
         run: python scripts/build_hats_2field.py
 
-      - name: Commit and push updated data
+      - name: Commit and push data/hats_2field.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -34,6 +49,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "Nessuna modifica nei dati HATS/IMGT."
           else
-            git commit -m "chore(data): sync HLA P-groups and HATS 2-field mapping"
+            git commit -m "chore(data): rebuild HATS 2-field dataset from kosoegawa/HATS"
             git push
           fi
